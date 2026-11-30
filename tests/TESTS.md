@@ -139,6 +139,16 @@ The main tests run twice: with the Stripe PHP SDK (the default) and with the plu
 - The shortcode saves its product (name, price, tax, total) and it gets the amount check; without a price it's checked as a donation.
 - The shipping is saved as entered; a product saved by an older version (shipping in cents) is corrected.
 
+**`[asp_show_all_products]`** (test-all-products-shortcode.php; the tests set `$_GET` and `REQUEST_URI` for the request)
+- The security report of November 2026 (fixed after 2.1.6, reflected XSS): the exact request from the report, and every template placeholder
+  sent as a parameter name (`_%search_result_text%_=1`), don't add attributes (`on...`, `autofocus`) to any element, and the placeholders aren't kept in the links.
+- A search term with a double quote and placeholders is shown as entered in the search field and as escaped text in the result text.
+- A search lists the matching product ("Search results for").
+- The "Clear search" link keeps the other parameters (sorting, language) and removes the search and the page number; the pagination links keep the search.
+- Only the sort dropdown options (`id`, `title`, `price` with `asc`/`desc`) are passed to WP_Query; anything else uses the shortcode's sorting.
+- An array in the search or sort parameter (`asp_search[]=x`) doesn't cause a PHP error.
+- The shortcode works twice in one request.
+
 **IP address** (test-ip-address.php)
 - The connection address (REMOTE_ADDR) is used when there is no X-Forwarded-For header; the first X-Forwarded-For address is used when there is one (see Decisions).
 - The `asp_get_user_ip_address` filter can change the address.
@@ -156,6 +166,14 @@ The commit that fixes an issue removes it from `KNOWN_ISSUES` (or the `markTestI
 "Unconfirmed" means the tests show what the code does with the fake Stripe API, but it isn't reproduced with real Stripe in a browser yet.
 
 There are none at the moment.
+
+Fixed after 2.1.6:
+- Security: reflected XSS in `[asp_show_all_products]` (report of November 2026). The template placeholders were replaced one after another,
+  so a placeholder in a parameter name of the "Clear search" URL was replaced with the search text, whose double quote closed the href.
+  Each template part is now filled in a single `strtr()` pass, the links keep only parameter names made of letters, numbers, `_` and `-`,
+  and the search text is escaped with `esc_html()` / `esc_attr()`.
+- The template was loaded with `include_once`, so a second `[asp_show_all_products]` in the same request showed an empty list.
+- `asp_search[]=x` or `asp-sortby[]=x` caused a PHP error (`stripslashes()` of an array).
 
 Fixed after 2.1.5 (their tests are normal tests now):
 - Security: a declined card completed a paid order (reproduced with real Stripe in test mode). The payment processing now requires the
