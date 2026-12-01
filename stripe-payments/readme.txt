@@ -161,6 +161,7 @@ None.
 - Fixed a reflected cross-site scripting (XSS) issue in the [asp_show_all_products] shortcode's search.
 - Fixed: A second [asp_show_all_products] shortcode on the same page showed an empty product list.
 - Fixed: An invalid search or sort parameter in the [asp_show_all_products] page URL could cause a PHP error.
+- The amount field of donation (and other "buyer enters the amount") products now accepts the amount with the currency symbol or code (for example "£6" or "6 GBP").
 
 = 2.1.6 =
 - The coupon's product restrictions ("only for these products", coupons disabled for the product) are now also checked before the payment is created.

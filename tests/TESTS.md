@@ -206,6 +206,7 @@ Checkout
 
 Needs a real browser (a possible later phase with Playwright and Stripe test mode)
 - The payment popup's JavaScript: the Stripe card field, the 3D Secure popup, error messages, the total updating with variations and the address.
+- The donation amount field accepts the amount with the currency symbol or code ("£6", "6 GBP"; `strip_currency_from_amount()` in pp-handler.js, added after 2.1.6). Checked manually for now.
 
 Manual
 - Apple Pay / Google Pay; real email delivery; how the admin pages look.

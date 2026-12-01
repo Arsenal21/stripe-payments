@@ -787,8 +787,22 @@ function validate_custom_quantity() {
 	return custom_quantity;
 }
 
+// Removes the currency symbol and the currency code (any case) if the buyer typed them with the amount
+// (for example "£6", "6 GBP" or "R$ 10"), and all spaces.
+// A plain "$" is always removed too, so "$10" also works for the other dollar currencies (symbols like "AU$" or "CA$").
+function strip_currency_from_amount(amount) {
+	var remove = [vars.currencyFormat.s, vars.data.currency, '$'];
+	for (var i = 0; i < remove.length; i++) {
+		if (typeof remove[i] === 'string' && remove[i] !== '') {
+			var escaped = remove[i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+			amount = amount.replace(new RegExp(escaped, 'gi'), '');
+		}
+	}
+	return amount.replace(/\s/g, '');
+}
+
 function validate_custom_amount() {
-	var cAmount = amountInput.value;
+	var cAmount = strip_currency_from_amount(amountInput.value);
 	if (vars.amountOpts.applySepOpts != 0) {
 		cAmount = cAmount.replace(vars.amountOpts.thousandSep, '');
 		cAmount = cAmount.replace(vars.amountOpts.decimalSep, '.');
