@@ -161,6 +161,8 @@ None.
 - Fixed a reflected cross-site scripting (XSS) issue in the [asp_show_all_products] shortcode's search.
 - Fixed: A second [asp_show_all_products] shortcode on the same page showed an empty product list.
 - Fixed: An invalid search or sort parameter in the [asp_show_all_products] page URL could cause a PHP error.
+- Fixed: Sorting by price in [asp_show_all_products] gave a database error on sites with a custom database table prefix, and didn't take the cents into account.
+- Fixed: In [asp_show_all_products], searching no longer resets the sorting (and sorting no longer resets the search). With plain permalinks, the search and the sorting now stay on the products page.
 - The amount field of donation (and other "buyer enters the amount") products now accepts the amount with the currency symbol or code (for example "£6" or "6 GBP").
 
 = 2.1.6 =

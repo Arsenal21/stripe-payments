@@ -192,6 +192,82 @@ class Test_All_Products_Shortcode extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Fixed after 2.1.6: the price sorting used the table name "wp_posts", so it failed with a database error on sites
+	 * with another table prefix (the tests use "wptests_"), and it sorted without the cents (10.20 and 10.50 were equal).
+	 */
+	public function test_the_price_sorting_works_with_any_table_prefix() {
+		global $wpdb;
+		ASP_Test_Factory::create_product( '20', array(), 'Price Twenty' );
+		ASP_Test_Factory::create_product( '5', array(), 'Price Five' );
+		ASP_Test_Factory::create_product( '10.50', array(), 'Price Ten Fifty' );
+		ASP_Test_Factory::create_product( '10.20', array(), 'Price Ten Twenty' );
+
+		$wpdb->last_error = '';
+		$output           = $this->show_for_request( '/products/?asp-sortby=price-asc' );
+		$this->assertSame( '', $wpdb->last_error, 'The price sorting query failed.' );
+		$this->assertSame( array( 'Price Five', 'Price Ten Twenty', 'Price Ten Fifty', 'Price Twenty' ), $this->listed_products( $output ) );
+
+		$output = $this->show_for_request( '/products/?asp-sortby=price-desc' );
+		$this->assertSame( '', $wpdb->last_error, 'The price sorting query failed.' );
+		$this->assertSame( array( 'Price Twenty', 'Price Ten Fifty', 'Price Ten Twenty', 'Price Five' ), $this->listed_products( $output ) );
+	}
+
+	/**
+	 * The product names in the order they are listed.
+	 */
+	private function listed_products( $html ) {
+		$xpath = new DOMXPath( $this->parse_html( $html ) );
+		$names = array();
+		foreach ( $xpath->query( '//div[contains(@class, "wp-asp-product-name")]' ) as $node ) {
+			$names[] = trim( $node->textContent );
+		}
+		return $names;
+	}
+
+	/**
+	 * The hidden inputs of a form of the output (name => value).
+	 */
+	private function hidden_fields( $html, $form_id ) {
+		$xpath  = new DOMXPath( $this->parse_html( $html ) );
+		$fields = array();
+		foreach ( $xpath->query( '//form[@id="' . $form_id . '"]//input[@type="hidden"]' ) as $input ) {
+			$fields[ $input->getAttribute( 'name' ) ] = $input->getAttribute( 'value' );
+		}
+		return $fields;
+	}
+
+	/**
+	 * Fixed after 2.1.6: the search form and the sort form submitted only their own field, so a search lost the sorting,
+	 * the sorting lost the search, and with plain permalinks both lost page_id (and went to the home page).
+	 * They now keep the other parameters in hidden inputs, without the page number.
+	 */
+	public function test_the_search_and_sort_forms_keep_the_other_parameters() {
+		$output = $this->show_for_request( '/?page_id=12&asp_search=book&asp-sortby=title-asc&asp_page=2&lang=fr&_%25odd%25_=1' );
+
+		$this->assertSame(
+			array( 'page_id' => '12', 'asp-sortby' => 'title-asc', 'lang' => 'fr' ),
+			$this->hidden_fields( $output, 'wp-asp-search-form' ),
+			'The search form must keep the sorting and the page parameters.'
+		);
+		$this->assertSame(
+			array( 'page_id' => '12', 'asp_search' => 'book', 'lang' => 'fr' ),
+			$this->hidden_fields( $output, 'asp-sort-by-form' ),
+			'The sort form must keep the search and the page parameters.'
+		);
+	}
+
+	/**
+	 * A placeholder or a quote in a kept parameter value is put in the hidden input as it is (not replaced, not breaking the attribute).
+	 */
+	public function test_the_hidden_fields_are_not_filled_as_placeholders() {
+		$output = $this->show_for_request( '/products/?asp_search=x&lang=' . rawurlencode( '_%search_result_text%_" onfocus="alert(1)' ) );
+
+		$this->assert_no_injected_attributes( $output );
+		$fields = $this->hidden_fields( $output, 'wp-asp-search-form' );
+		$this->assertSame( '_%search_result_text%_" onfocus="alert(1)', $fields['lang'] );
+	}
+
+	/**
 	 * An array in the search or the sort parameter (asp_search[]=x) doesn't cause a PHP error.
 	 */
 	public function test_array_parameters_do_not_cause_an_error() {

@@ -30,6 +30,7 @@ $strViewItem    = __( 'View Item', 'stripe-payments' );
 	<option <?php echo ("price-asc"==$sort_by?"selected='selected'":"") ?> value="price-asc"><?php echo esc_html__( 'Sort by price (low to high)', 'stripe-payments' ); ?></option>
 	<option <?php echo ("price-desc"==$sort_by?"selected='selected'":"") ?> value="price-desc"><?php echo esc_html__( 'Sort by price(high to low)', 'stripe-payments' ); ?></option>
 </select>
+_%sort_hidden_fields%_
 </form>
 </div>
 
@@ -39,6 +40,7 @@ $strViewItem    = __( 'View Item', 'stripe-payments' );
 		<input type="text" class="wp-asp-search-input" name="asp_search" value="_%search_term%_" placeholder="<?php echo esc_attr($strSearch); ?> ...">
 	<button type="submit" class="wp-asp-search-button" value="<?php echo esc_attr($strSearch); ?>" title="<?php echo esc_attr($strSearch); ?>"><span class="dashicons dashicons-search"></button>
 	</div>
+	_%search_hidden_fields%_
 </form>
 <div class="wp-asp-search-res-text">
 	_%search_result_text%__%clear_search_button%_

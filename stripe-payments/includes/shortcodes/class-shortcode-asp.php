@@ -814,7 +814,9 @@ class AcceptStripePaymentsShortcode {
 		//Build template, from the inner parts to the page. Each part is filled in a single strtr() pass,
 		//so a placeholder in a value (for example in the search term or the URL) is never replaced.
 		$tpl['clear_search_button'] = self::fill_all_products_tpl( $tpl, 'clear_search_button', array( 'clear_search_url' ) );
-		$tpl['search_box']          = self::fill_all_products_tpl( $tpl, 'search_box', array( 'search_term', 'search_result_text', 'clear_search_button' ) );
+		$tpl['search_hidden_fields'] = self::all_products_hidden_fields( array( 'asp_search', 'asp_page' ) );
+		$tpl['sort_hidden_fields']   = self::all_products_hidden_fields( array( 'asp-sortby', 'asp_page' ) );
+		$tpl['search_box']          = self::fill_all_products_tpl( $tpl, 'search_box', array( 'search_term', 'search_result_text', 'clear_search_button', 'search_hidden_fields', 'sort_hidden_fields' ) );
 		$tpl['pagination']          = self::fill_all_products_tpl( $tpl, 'pagination', array( 'pagination_items' ) );
 		$tpl['page']                = self::fill_all_products_tpl( $tpl, 'page', array( 'search_box', 'products_list', 'pagination' ) );
 
@@ -854,6 +856,21 @@ class AcceptStripePaymentsShortcode {
 		$path        = explode( '?', $request_uri, 2 );
 		$path        = '' === $path[0] ? '/' : $path[0];
 
+		$query = array_merge( self::all_products_query_args( $remove ), $add );
+
+		return esc_url( add_query_arg( urlencode_deep( $query ), $path ) );
+	}
+
+	/**
+	 * The query parameters of the current request that the [asp_show_all_products] links and forms keep
+	 * (for example page_id with plain permalinks, a language, the search or the sorting), unslashed and not escaped.
+	 * Array values and names that aren't letters, numbers, "_" and "-" are left out.
+	 *
+	 * @param array $remove The query parameters to leave out.
+	 *
+	 * @return array Name => value.
+	 */
+	private static function all_products_query_args( $remove = array() ) {
 		$query = array();
 		foreach ( wp_unslash( $_GET ) as $key => $value ) {
 			$key = (string) $key;
@@ -862,9 +879,23 @@ class AcceptStripePaymentsShortcode {
 			}
 			$query[ $key ] = $value;
 		}
-		$query = array_merge( $query, $add );
+		return $query;
+	}
 
-		return esc_url( add_query_arg( urlencode_deep( $query ), $path ) );
+	/**
+	 * Hidden inputs that keep the other query parameters when a GET form of [asp_show_all_products] is submitted
+	 * (a GET form replaces the whole query string of the page URL).
+	 *
+	 * @param array $remove The query parameters to leave out (the form's own fields, the page number).
+	 *
+	 * @return string
+	 */
+	private static function all_products_hidden_fields( $remove ) {
+		$html = '';
+		foreach ( self::all_products_query_args( $remove ) as $key => $value ) {
+			$html .= '<input type="hidden" name="' . esc_attr( $key ) . '" value="' . esc_attr( $value ) . '">';
+		}
+		return $html;
 	}
 
 
@@ -878,14 +909,22 @@ class AcceptStripePaymentsShortcode {
 			$order="asc";
 		}
 
+		//The table names come from $wpdb, so the query works with any table prefix (it was "wp_posts" before).
+		//decimal(20,4) keeps the cents ("decimal" alone is decimal(10,0), so 10.20 and 10.50 sorted as equal).
+		$posts    = $wpdb->posts;
+		$postmeta = $wpdb->postmeta;
+		$meta     = function ( $key ) use ( $posts, $postmeta ) {
+			return "(select wp.meta_value from {$postmeta} wp where wp.meta_key='{$key}' and wp.post_id={$posts}.ID limit 1)";
+		};
+
 		$orderby = "
-		CASE 
-			WHEN  (select wp.meta_value from ".$wpdb->prefix."postmeta wp where wp.meta_key='asp_product_type' and wp.post_id=wp_posts.ID limit 1) ='one_time' THEN cast((select wp.meta_value from ".$wpdb->prefix."postmeta wp where wp.meta_key='asp_product_price' and wp.post_id=wp_posts.ID limit 1) as decimal) 
-			WHEN  ((select wp.meta_value from ".$wpdb->prefix."postmeta wp where wp.meta_key='asp_product_price' and wp.post_id=wp_posts.ID limit 1) is not null and (select wp.meta_value from ".$wpdb->prefix."postmeta wp where wp.meta_key='asp_product_price' and wp.post_id=wp_posts.ID limit 1)>0) THEN cast((select wp.meta_value from ".$wpdb->prefix."postmeta wp where wp.meta_key='asp_product_price' and wp.post_id=wp_posts.ID limit 1) as decimal) 
-			WHEN  (select wp.meta_value from ".$wpdb->prefix."postmeta wp where wp.meta_key='asp_product_type' and wp.post_id=wp_posts.ID limit 1) ='donation' THEN cast(0 as decimal) 									
-			WHEN  (select wp.meta_value from ".$wpdb->prefix."postmeta wp where wp.meta_key='asp_product_min_amount' and wp.post_id=wp_posts.ID limit 1) is not null THEN cast(0 as decimal) 									
-			WHEN  (select wp.meta_value from ".$wpdb->prefix."postmeta wp where wp.meta_key='asp_sub_plan_id' and wp.post_id=wp_posts.ID limit 1) is not null THEN cast((select (select plan.meta_value from ".$wpdb->prefix."postmeta plan where plan.post_id=wp.meta_value and plan.meta_key='asp_sub_plan_price' limit 1) from ".$wpdb->prefix."postmeta wp where wp.meta_key='asp_sub_plan_id' and wp.post_id=wp_posts.ID limit 1) as decimal) 						
-			else 0 
+		CASE
+			WHEN  " . $meta( 'asp_product_type' ) . " ='one_time' THEN cast(" . $meta( 'asp_product_price' ) . " as decimal(20,4))
+			WHEN  (" . $meta( 'asp_product_price' ) . " is not null and " . $meta( 'asp_product_price' ) . ">0) THEN cast(" . $meta( 'asp_product_price' ) . " as decimal(20,4))
+			WHEN  " . $meta( 'asp_product_type' ) . " ='donation' THEN cast(0 as decimal(20,4))
+			WHEN  " . $meta( 'asp_product_min_amount' ) . " is not null THEN cast(0 as decimal(20,4))
+			WHEN  " . $meta( 'asp_sub_plan_id' ) . " is not null THEN cast((select (select plan.meta_value from {$postmeta} plan where plan.post_id=wp.meta_value and plan.meta_key='asp_sub_plan_price' limit 1) from {$postmeta} wp where wp.meta_key='asp_sub_plan_id' and wp.post_id={$posts}.ID limit 1) as decimal(20,4))
+			else 0
 		END ".$order."
 			";
 

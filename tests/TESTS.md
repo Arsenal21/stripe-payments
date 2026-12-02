@@ -146,6 +146,9 @@ The main tests run twice: with the Stripe PHP SDK (the default) and with the plu
 - A search lists the matching product ("Search results for").
 - The "Clear search" link keeps the other parameters (sorting, language) and removes the search and the page number; the pagination links keep the search.
 - Only the sort dropdown options (`id`, `title`, `price` with `asc`/`desc`) are passed to WP_Query; anything else uses the shortcode's sorting.
+- Sorting by price works with the test table prefix (`wptests_`) and sorts by the cents too (10.20 before 10.50).
+- The search form keeps the sorting, and the sort form keeps the search, in hidden inputs, together with the page's other parameters
+  (`page_id` with plain permalinks, a language) and without the page number; a placeholder or a quote in a kept value stays as it is.
 - An array in the search or sort parameter (`asp_search[]=x`) doesn't cause a PHP error.
 - The shortcode works twice in one request.
 
@@ -174,6 +177,9 @@ Fixed after 2.1.6:
   and the search text is escaped with `esc_html()` / `esc_attr()`.
 - The template was loaded with `include_once`, so a second `[asp_show_all_products]` in the same request showed an empty list.
 - `asp_search[]=x` or `asp-sortby[]=x` caused a PHP error (`stripslashes()` of an array).
+- Sorting by price used the table name `wp_posts`, so it gave a database error on sites with another table prefix, and it ignored the cents.
+- The search and sort forms submitted only their own field, so a search lost the sorting (and the other way round),
+  and with plain permalinks both lost `page_id`.
 
 Fixed after 2.1.5 (their tests are normal tests now):
 - Security: a declined card completed a paid order (reproduced with real Stripe in test mode). The payment processing now requires the
