@@ -74,11 +74,11 @@ class Test_All_Products_Shortcode extends WP_UnitTestCase {
 	}
 
 	/**
-	 * The value of the search field (as the browser reads it).
+	 * The value of the search field (as the browser reads it). The sort form has a hidden asp_search input too.
 	 */
 	private function search_field_value( $html ) {
 		$xpath  = new DOMXPath( $this->parse_html( $html ) );
-		$inputs = $xpath->query( '//input[@name="asp_search"]' );
+		$inputs = $xpath->query( '//form[@id="wp-asp-search-form"]//input[@type="text"][@name="asp_search"]' );
 		$this->assertSame( 1, $inputs->length, 'The search field is missing. Output: ' . $html );
 		return $inputs->item( 0 )->getAttribute( 'value' );
 	}
