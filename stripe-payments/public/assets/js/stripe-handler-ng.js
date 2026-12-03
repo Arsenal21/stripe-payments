@@ -262,8 +262,12 @@ WPASPDocReady(function () {
 	});
 
 	//shortcode_asp_show_all_products
-	jQuery("#asp-sort-by").change(function(){
-		jQuery("#asp-sort-by-form").submit();
+	//Bound by class and submitting the dropdown's own form, so it works when the page has more than one product list
+	//(the IDs repeat, and an ID selector only finds the first one).
+	jQuery("select.asp-sort-by").on("change", function(){
+		if (this.form) {
+			this.form.submit();
+		}
 	});
 
 });

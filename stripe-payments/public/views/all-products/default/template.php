@@ -23,7 +23,7 @@ $strViewItem    = __( 'View Item', 'stripe-payments' );
 
 <div id="asp-sort-wrapper">	
 <form method="GET" id="asp-sort-by-form">
-<select id="asp-sort-by" name="asp-sortby">
+<select id="asp-sort-by" class="asp-sort-by" name="asp-sortby">
 	<option value=""><?php echo esc_html__( 'Select sorting option', 'stripe-payments' ); ?></option>
 	<option <?php echo ("id-desc"==$sort_by?"selected='selected'":"") ?> value="id-desc"><?php echo esc_html__( 'Sort by latest', 'stripe-payments' ); ?></option>
 	<option <?php echo ("title-asc"==$sort_by?"selected='selected'":"") ?> value="title-asc"><?php echo esc_html__( 'Sort by title', 'stripe-payments' ); ?></option>
