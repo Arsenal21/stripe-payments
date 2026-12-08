@@ -5,7 +5,7 @@ Tags: stripe, stripe payments, stripe gateway, payment, payments, button, shortc
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.1.6
+Stable tag: 2.1.7
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -157,13 +157,13 @@ None.
 
 == Changelog ==
 
-= WIP 2.1.7 =
+= 2.1.7 =
+- The amount field of donation (and other "buyer enters the amount") products now accepts the amount with the currency symbol or code (for example "£6" or "6 GBP").
 - Fixed a reflected cross-site scripting (XSS) issue in the [asp_show_all_products] shortcode's search.
 - Fixed: A second [asp_show_all_products] shortcode on the same page showed an empty product list.
 - Fixed: An invalid search or sort parameter in the [asp_show_all_products] page URL could cause a PHP error.
 - Fixed: Sorting by price in [asp_show_all_products] gave a database error on sites with a custom database table prefix, and didn't take the cents into account.
 - Fixed: In [asp_show_all_products], searching no longer resets the sorting (and sorting no longer resets the search). With plain permalinks, the search and the sorting now stay on the products page.
-- The amount field of donation (and other "buyer enters the amount") products now accepts the amount with the currency symbol or code (for example "£6" or "6 GBP").
 
 = 2.1.6 =
 - The coupon's product restrictions ("only for these products", coupons disabled for the product) are now also checked before the payment is created.
