@@ -3,6 +3,8 @@
 class ASP_Self_Hooks_Handler {
 
 	private $main;
+	public $tax_variations_arr;
+	public $item;
 
 	public function __construct() {
 		$this->main = AcceptStripePayments::get_instance();
