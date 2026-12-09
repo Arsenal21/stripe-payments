@@ -158,6 +158,7 @@ None.
 == Changelog ==
 
 = WIP 2.1.8 =
+- Security: the download link of an order now always comes from the product, never from the submitted payment form, and the link is escaped on the checkout result page and in the [asp_show_my_transactions] shortcode. Thanks to Wordfence for the report.
 - Removed the old, unused minified copies of the payment popup's CSS and JavaScript files. The popup already loads the regular files, so nothing changes on the site.
 - Fixed a PHP 8.2+ "Creation of dynamic property" deprecation notice for products that use tax variations.
 

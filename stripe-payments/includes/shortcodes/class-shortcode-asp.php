@@ -1007,6 +1007,10 @@ class AcceptStripePaymentsShortcode {
 			if ( $key == 'tax_perc_fmt' ) {
 				$key = 'tax';
 			}
+			if ( 'item_url' === $key ) {
+				// The download link goes into href="{item_url}", so it must be a safe URL.
+				$value = is_string( $value ) ? esc_url( $value ) : '';
+			}
 			$tags[] = '{' . $key . '}';
 			$vals[] = is_array( $value ) ? '' : $value;
 		}
@@ -1021,6 +1025,9 @@ class AcceptStripePaymentsShortcode {
 				if ( $value === '{product_details}' ) {
 					//replace new lines to <br> to display product details properly
 					$sess_vals[ $key ] = nl2br( $sess_vals[ $key ] );
+				}
+				if ( in_array( $value, array( '{item_url}', '{download_url}' ), true ) ) {
+					$sess_vals[ $key ] = is_string( $sess_vals[ $key ] ) ? esc_url( $sess_vals[ $key ] ) : '';
 				}
 				$tags[] = $value;
 				$vals[] = $sess_vals[ $key ];

@@ -57,6 +57,8 @@ The main tests run twice: with the Stripe PHP SDK (the default) and with the plu
 - 3D Secure: the return request (`asp_next_action_results`, after the form is saved with `asp_pp_save_form_data`) confirms the PaymentIntent and completes the order.
 - A 100% coupon: the coupon check gives a "free_" transaction ID and the order is paid with $0.00.
 - A product sold in a fixed quantity of 2: the buyer can't change the quantity (the price of 1 item is rejected; the order is for 2 items).
+- The security report of December 2026 (fixed after 2.1.7, stored XSS): a payment form with its own download link (`asp_item_url`: a `javascript:` link
+  with a double quote, or another site's file) still gives the product's link in the order, on the checkout result page and in the buyer email.
 
 **Rejected before the PaymentIntent is created**
 - An amount lower than the product total (and no PaymentIntent is created), a different currency, a wrong nonce, a wrong security token
@@ -152,6 +154,13 @@ The main tests run twice: with the Stripe PHP SDK (the default) and with the plu
 - An array in the search or sort parameter (`asp_search[]=x`) doesn't cause a PHP error.
 - The shortcode works twice in one request.
 
+**Download link** (test-download-link.php)
+- The order's download link is the product's link (`get_download_url()`); a link sent in the payment form (`asp_item_url`) is ignored,
+  also for a product without a link, and an array doesn't cause a PHP error.
+- The Secure Downloads placeholder (`asp-sd-process`) is still replaced by the add-on's `asp_item_url_process` filter; without the add-on it gives no link.
+- The checkout result page (the default page, and a customized page with `{item_url}` and `{download_url}`) and `[asp_show_my_transactions]`
+  escape the link with `esc_url()`, for orders saved before the fix.
+
 **IP address** (test-ip-address.php)
 - The connection address (REMOTE_ADDR) is used when there is no X-Forwarded-For header; the first X-Forwarded-For address is used when there is one (see Decisions).
 - The `asp_get_user_ip_address` filter can change the address.
@@ -169,6 +178,11 @@ The commit that fixes an issue removes it from `KNOWN_ISSUES` (or the `markTestI
 "Unconfirmed" means the tests show what the code does with the fake Stripe API, but it isn't reproduced with real Stripe in a browser yet.
 
 There are none at the moment.
+
+Fixed after 2.1.7:
+- Security: stored XSS through the download link (report of December 2026). `get_download_url()` used the payment form's `asp_item_url` (base64)
+  as the order's download link, and the checkout result page put it in `href="{item_url}"` without escaping. The link now always comes from the
+  product (only the Secure Downloads placeholder `asp-sd-process` is accepted from the form), and it is escaped with `esc_url()` where it is shown.
 
 Fixed after 2.1.6:
 - Security: reflected XSS in `[asp_show_all_products]` (report of November 2026). The template placeholders were replaced one after another,

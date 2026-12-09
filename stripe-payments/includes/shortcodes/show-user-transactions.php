@@ -56,8 +56,8 @@ class AcceptStripePayments_scUserTransactions {
 
 				$amount       = AcceptStripePayments::formatted_price( $order_data['paid_amount'], $order_data['currency_code'] );
 				$product_name = $order_data['item_name'];
-				if ( $atts['show_download_link'] && ! empty( $order_data['item_url'] ) ) {
-					$additional_data[] = array( __( 'Download link:', 'stripe-payments' ) => sprintf( '<a href="%s" target="_blank">' . __( 'Click here to download', 'stripe-payments' ) . '</a>', $order_data['item_url'] ) );
+				if ( $atts['show_download_link'] && ! empty( $order_data['item_url'] ) && is_string( $order_data['item_url'] ) ) {
+					$additional_data[] = array( __( 'Download link:', 'stripe-payments' ) => sprintf( '<a href="%s" target="_blank">' . esc_html__( 'Click here to download', 'stripe-payments' ) . '</a>', esc_url( $order_data['item_url'] ) ) );
 				}
 			} else {
 				$product_id   = '-';

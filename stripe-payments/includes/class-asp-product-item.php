@@ -611,18 +611,20 @@ class ASP_Product_Item {
 	}
 
 	public function get_download_url() {
-		$post_url = isset( $_POST['asp_item_url'] ) ? sanitize_text_field( stripslashes ( $_POST['asp_item_url'] ) ) : '';
-		if ( $post_url ) {
-			$item_url = $post_url;
-		} else {
-			$item_url = get_post_meta( $this->post_id, 'asp_product_upload', true );
-			$item_url = $item_url ? $item_url : '';
+		$product_url = get_post_meta( $this->post_id, 'asp_product_upload', true );
+		$product_url = is_string( $product_url ) && '' !== $product_url ? base64_encode( $product_url ) : '';
 
-			if ( ! $item_url ) {
-				return '';
-			}
-			$item_url = base64_encode( $item_url );
+		if ( '' === $product_url ) {
+			return '';
 		}
+
+		// The buyer must not be able to choose the download link. The posted value is only used when it is
+		// the placeholder the Secure Downloads add-on puts in the payment form, which its
+		// asp_item_url_process filter swaps for a protected link. Anything else is ignored.
+		$sd_placeholder = 'asp-sd-process';
+		$post_url       = isset( $_POST['asp_item_url'] ) && is_string( $_POST['asp_item_url'] ) ? sanitize_text_field( stripslashes( $_POST['asp_item_url'] ) ) : '';
+		$item_url       = $sd_placeholder === $post_url ? $sd_placeholder : $product_url;
+
 		$item_url = apply_filters(
 			'asp_item_url_process',
 			$item_url,
@@ -631,6 +633,10 @@ class ASP_Product_Item {
 				'product_id' => $this->post_id,
 			)
 		);
+		if ( ! is_string( $item_url ) || $sd_placeholder === $item_url ) {
+			// Nothing replaced the placeholder (add-on inactive or its link expired), so there is no link to give.
+			return '';
+		}
 		$item_url = base64_decode( $item_url );
 		return $item_url;
 	}

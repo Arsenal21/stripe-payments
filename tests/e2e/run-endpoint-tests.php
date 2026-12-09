@@ -657,6 +657,38 @@ function run_round( $label, $via, $ids, $checkout_url ) {
 	$result   = create_pi( $ids['no_type'], $no_type, 100 );
 	check( "{$t} A product with no saved product type: a lower amount is rejected", contains( error_of( $result ), 'Price validation failed' ) && count( stripe_state()['payment_intents'] ) === $pi_count, error_of( $result ) );
 
+	//9b. The security report of December 2026 (stored XSS): the payment form sent its own download link (asp_item_url, base64),
+	//and the checkout result page showed it in href="..." without escaping. The link must always be the product's own.
+	$download = load_popup( $ids['download'] );
+	if ( null !== $download ) {
+		$product_link = 'https://example.com/downloads/e2e-file.pdf?a=1&b=2';
+		delete_site_option_value( 'asp_e2e_emails' );
+		foreach (
+			array(
+				'a javascript: link and a double quote' => 'javascript:alert(document.domain)//" onmouseover="alert(1)" x="',
+				'another site'                          => 'https://attacker.example/malware.exe',
+			) as $case => $posted_link
+		) {
+			$pi_id = add_paid_payment_intent( 100, 'usd', $ids['download'] );
+			new_session();
+			$response    = submit_payment( $ids['download'], $download['payment_form'], $pi_id, array( 'asp_item_url' => base64_encode( $posted_link ) ) );
+			$result_page = follow_redirect( $response );
+			use_session( null );
+			$orders = orders_for_pi( $pi_id );
+			$order  = isset( $orders[0] ) ? $orders[0] : 0;
+			check( "{$t} Download link sent in the payment form ({$case}): the order is paid", $order && 'paid' === post_meta( $order, 'asp_order_status' ), order_summary( $order ) );
+			check( "{$t} Download link sent in the payment form ({$case}): the order keeps the product's link", contains( post_meta( $order, 'order_data' ), $product_link ) && ! contains( post_meta( $order, 'order_data' ), $posted_link ), (string) post_meta( $order, 'order_data' ) );
+			check(
+				"{$t} Download link sent in the payment form ({$case}): the checkout result page links to the product's file only",
+				contains( $result_page['body'], 'href="https://example.com/downloads/e2e-file.pdf?a=1&#038;b=2"' ) && ! contains( $result_page['body'], 'javascript:' ) && ! contains( $result_page['body'], 'onmouseover' ) && ! contains( $result_page['body'], 'attacker.example' ),
+				response_text( $result_page )
+			);
+			$buyer_email = find_email( 'buyer@example.com' );
+			check( "{$t} Download link sent in the payment form ({$case}): the buyer email has the product's link", null !== $buyer_email && contains( $buyer_email['message'], $product_link ) && ! contains( $buyer_email['message'], $posted_link ), json_encode( $buyer_email ) );
+			delete_site_option_value( 'asp_e2e_emails' );
+		}
+	}
+
 	//The next sections send many create PaymentIntent requests: start the per-IP and daily counts again.
 	reset_limits();
 
