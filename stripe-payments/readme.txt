@@ -159,7 +159,7 @@ None.
 
 = WIP 2.1.8 =
 - Removed the old, unused minified copies of the payment popup's CSS and JavaScript files. The popup already loads the regular files, so nothing changes on the site.
-- PHP deprecation warning issue fixed.
+- Fixed a PHP 8.2+ "Creation of dynamic property" deprecation notice for products that use tax variations.
 
 = 2.1.7 =
 - The amount field of donation (and other "buyer enters the amount") products now accepts the amount with the currency symbol or code (for example "£6" or "6 GBP").
