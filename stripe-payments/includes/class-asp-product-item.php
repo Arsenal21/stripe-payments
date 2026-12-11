@@ -750,30 +750,44 @@ class ASP_Product_Item {
 
 		$this->set_quantity( $quantity );
 
-		$price_variation = $custom_inputs['price_variation'];
-		if ( isset($price_variation) && !empty( $price_variation ) ) {
-			$variations_groups = $this->get_meta('asp_variations_groups');
-			$variations_names = $this->get_meta('asp_variations_names');
+		$price_variation = isset( $custom_inputs['price_variation'] ) ? $custom_inputs['price_variation'] : '';
+		if ( is_string( $price_variation ) && '' !== $price_variation ) {
 			$variations_prices = $this->get_meta('asp_variations_prices');
 
 			$construct_final_price = ! empty( $this->get_meta('asp_product_hide_amount_input') );
 
-			$pvars = explode(',', $price_variation ); // Hold data like this: ['<group_name>-<applied_option>', ....]
+			$pvars = explode(',', $price_variation ); // Hold data like this: ['<group_name>_<applied_option>', ....]
+
+			// Find the group and option of each "<group name>_<option>" (the group name can contain "_", so the last one is the separator),
+			// then check them: each option once, one option at most in a dropdown or radio group.
+			$variations = new ASPVariations( $this->post_id );
+			$selections = array();
+			foreach ($pvars as $pvar_str) {
+				$last_separator_index = strrpos( $pvar_str, '_' );
+				if ( false === $last_separator_index ) {
+					$this->last_error = __( 'Invalid variation selected.', 'stripe-payments' );
+					return false;
+				}
+				$option_group   = substr( $pvar_str, 0, $last_separator_index ); // Group name.
+				$applied_option = substr( $pvar_str, $last_separator_index + 1 ); // Option.
+				$group_id       = $variations->find_group_id( $option_group, $applied_option, $selections );
+				if ( false === $group_id ) {
+					$this->last_error = __( 'Invalid variation selected.', 'stripe-payments' );
+					return false;
+				}
+				$selections[] = array( $group_id, $applied_option );
+			}
+			$applied_variations = $variations->resolve_selections( $selections );
+			if ( false === $applied_variations ) {
+				ASP_Debug_Logger::log( 'Pre-API Submission validation: invalid variations submitted: ' . $price_variation, false );
+				$this->last_error = __( 'Invalid variation selected.', 'stripe-payments' );
+				return false;
+			}
 
 			$variation_price = 0;
-			foreach ($pvars as $pvar_str) {
-				$separator = '_';
-				// Use the last index of the separator to explode the $pvar_str. This is to avoid collision if $pvar_str contains (from the group name) more than one $separator.
-				$last_separator_index = strrpos($pvar_str, $separator);
-
-				$option_group = substr($pvar_str, 0, $last_separator_index); // Group name;
-				$applied_option = (int) substr($pvar_str, $last_separator_index + strlen($separator));// Applied option
-
-				$group_index = array_search($option_group, $variations_groups);
-				$applied_price = (float) $variations_prices[$group_index][$applied_option];
-				$applied_price = $this->in_cents( $applied_price );
-				$variation_price += $applied_price;
-				// ASP_Debug_Logger::log("Applied variation price for ". $variations_names[$group_index][$applied_option]. ' : ' .$applied_price, true);
+			foreach ( $applied_variations as $var ) {
+				$applied_price = isset( $variations_prices[ $var['grp_id'] ][ $var['id'] ] ) ? (float) $variations_prices[ $var['grp_id'] ][ $var['id'] ] : 0;
+				$variation_price += $this->in_cents( $applied_price );
 			}
 			// ASP_Debug_Logger::log("Applied total variation price : ". $variation_price, true);
 

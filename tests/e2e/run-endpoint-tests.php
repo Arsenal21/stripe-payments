@@ -866,6 +866,78 @@ function run_round( $label, $via, $ids, $checkout_url ) {
 		check( "{$t} A free donation shows a clear error on the checkout result page", contains( $result_page['body'], 'A coupon can&#8217;t be used to make a donation free.' ) || contains( $result_page['body'], "A coupon can't be used to make a donation free." ), response_text( $result_page ) );
 	}
 
+	//The security report of December 2026 (fixed after 2.1.8): variations, a negative amount and coupons.
+	//The product's price is made up by the variations: Plan (dropdown) Basic $10 / Pro $50; Extras (checkboxes) Loyalty discount - $5 / Gift wrap + $2.
+	reset_limits();
+	delete_site_option_value( 'asp_e2e_emails' );
+	$vprod = load_popup( $ids['variations'] );
+	if ( null !== $vprod ) {
+		//The normal choices still work: Pro with the discount and the gift wrap = $47.
+		$result = create_pi( $ids['variations'], $vprod, 4700, 'USD', '1', array( 'pvar' => 'Plan_1,Extras_0,Extras_1' ) );
+		if ( check( "{$t} Variations: Pro with two checkbox options is accepted before the payment", ! empty( $result['pi_id'] ), error_of( $result ) ) ) {
+			submit_payment( $ids['variations'], $vprod['payment_form'], $result['pi_id'], array( 'asp_stripeVariations' => array( array( '1' ), array( '0', '1' ) ) ) );
+			$order = order_for_pi( $result['pi_id'] );
+			check( "{$t} Variations: the order for Pro with two checkbox options is paid", 'paid' === post_meta( $order, 'asp_order_status' ) && contains( post_field( $order, 'post_title' ), '$47.00' ), order_summary( $order ) );
+		}
+		delete_site_option_value( 'asp_e2e_emails' );
+
+		//ASP-014: the negative option repeated to stack its discount ($50 - 8 x $5 = $10).
+		$result = create_pi( $ids['variations'], $vprod, 1000, 'USD', '1', array( 'pvar' => 'Plan_1' . str_repeat( ',Extras_0', 8 ) ) );
+		check( "{$t} Variations: a repeated negative option is rejected before the payment", contains( error_of( $result ), 'Invalid variation selected.' ), error_of( $result ) );
+		$result = create_pi( $ids['variations'], $vprod, 6000, 'USD', '1', array( 'pvar' => 'Plan_0,Plan_1' ) );
+		check( "{$t} Variations: two options of a dropdown group are rejected before the payment", contains( error_of( $result ), 'Invalid variation selected.' ), error_of( $result ) );
+		$result = create_pi( $ids['variations'], $vprod, 1000, 'USD', '1', array( 'pvar' => 'Plan_7' ) );
+		check( "{$t} Variations: an option that doesn't exist is rejected before the payment", contains( error_of( $result ), 'Invalid variation selected.' ), error_of( $result ) );
+
+		$pi_id    = add_paid_payment_intent( 1000, 'usd', $ids['variations'] );
+		$response = submit_payment( $ids['variations'], $vprod['payment_form'], $pi_id, array( 'asp_stripeVariations' => array( array( '1' ), array_fill( 0, 8, '0' ) ) ) );
+		check_rejected_payment( "{$t} Variations: a $10 payment with Pro and the negative option repeated 8 times doesn't complete an order", $pi_id, $response );
+		$pi_id    = add_paid_payment_intent( 6000, 'usd', $ids['variations'] );
+		$response = submit_payment( $ids['variations'], $vprod['payment_form'], $pi_id, array( 'asp_stripeVariations' => array( array( '0', '1' ) ) ) );
+		check_rejected_payment( "{$t} Variations: two options of a dropdown group don't complete an order", $pi_id, $response );
+
+		//SP-217-001: a negative amount cancels out the price of the variations ($1 paid for Pro).
+		$pi_id    = add_paid_payment_intent( 100, 'usd', $ids['variations'] );
+		$response = submit_payment(
+			$ids['variations'],
+			$vprod['payment_form'],
+			$pi_id,
+			array(
+				'asp_amount'           => '-4900',
+				'asp_stripeVariations' => array( array( '1' ) ),
+			)
+		);
+		check_rejected_payment( "{$t} Variations: a negative amount with a small payment doesn't complete an order", $pi_id, $response );
+
+		//ASP-013 and SP-217-001 with a coupon: the free transaction ID of a 20% coupon.
+		$cases = array(
+			'no variation chosen'                        => array(),
+			'Pro chosen'                                 => array( 'asp_stripeVariations' => array( array( '1' ) ) ),
+			'Pro chosen and a negative amount'           => array(
+				'asp_stripeVariations' => array( array( '1' ) ),
+				'asp_amount'           => '-10000',
+			),
+		);
+		foreach ( $cases as $case => $fields ) {
+			$coupon = check_coupon_request( $ids['variations'], 'E2E20' );
+			if ( isset( $coupon['zero_value_id'] ) ) {
+				$response = submit_payment( $ids['variations'], $vprod['payment_form'], $coupon['zero_value_id'], array_merge( array( 'asp_coupon-code' => 'E2E20' ), $fields ) );
+				//The free order is created (incomplete) before the variations are checked, so check that it isn't paid.
+				$order = order_for_pi( $coupon['zero_value_id'] );
+				check( "{$t} Variations: a 20% coupon doesn't complete a free order ({$case})", 'paid' !== post_meta( $order, 'asp_order_status' ) && 0 === count( emails() ), order_summary( $order ) . ' ' . response_text( $response ) );
+			}
+		}
+
+		//A real 100% coupon still gives a free order for a chosen variation.
+		$coupon = check_coupon_request( $ids['variations'], 'E2EFREE' );
+		if ( isset( $coupon['zero_value_id'] ) ) {
+			submit_payment( $ids['variations'], $vprod['payment_form'], $coupon['zero_value_id'], array( 'asp_coupon-code' => 'E2EFREE', 'asp_stripeVariations' => array( array( '1' ) ) ) );
+			$order = order_for_pi( $coupon['zero_value_id'] );
+			check( "{$t} Variations: a 100% coupon completes a free order for Pro", 'paid' === post_meta( $order, 'asp_order_status' ) && contains( post_field( $order, 'post_title' ), '$0.00' ), order_summary( $order ) );
+		}
+		delete_site_option_value( 'asp_e2e_emails' );
+	}
+
 	//The quantity: only 1 or more, and only the product's quantity when the buyer can't change it.
 	$result = create_pi( $ids['ebook'], $ebook, 0, 'USD', '-1' );
 	check( "{$t} A quantity of -1 is rejected before the PaymentIntent is created", contains( error_of( $result ), 'Invalid quantity' ), error_of( $result ) );

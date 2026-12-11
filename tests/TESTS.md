@@ -57,6 +57,11 @@ The main tests run twice: with the Stripe PHP SDK (the default) and with the plu
 - 3D Secure: the return request (`asp_next_action_results`, after the form is saved with `asp_pp_save_form_data`) confirms the PaymentIntent and completes the order.
 - A 100% coupon: the coupon check gives a "free_" transaction ID and the order is paid with $0.00.
 - A product sold in a fixed quantity of 2: the buyer can't change the quantity (the price of 1 item is rejected; the order is for 2 items).
+- The security report of December 2026 about variations (fixed after 2.1.8), with a product whose price is made up by the variations
+  (a dropdown group and a checkbox group with a - $5 option): Pro with two checkbox options is paid; rejected before the payment and by the
+  payment processing: the negative option repeated 8 times, two options of a dropdown group, an option that doesn't exist;
+  a negative `asp_amount` with a small payment; the free transaction ID of a 20% coupon with no variation, with Pro, and with Pro and a negative amount
+  (the free order is created as incomplete before the check, so the test checks that it isn't paid). A 100% coupon still gives a free order for Pro.
 - The security report of December 2026 (fixed after 2.1.7, stored XSS): a payment form with its own download link (`asp_item_url`: a `javascript:` link
   with a double quote, or another site's file) still gives the product's link in the order, on the checkout result page and in the buyer email.
 
@@ -112,6 +117,8 @@ The main tests run twice: with the Stripe PHP SDK (the default) and with the plu
 - A valid coupon lowers the expected amount; the discounted amount without the coupon, an unknown coupon and an expired coupon are rejected.
 - The coupon's product rules are checked too (fixed after 2.1.5): a coupon only for other products, and coupons turned off for the product, are rejected.
 - Price variations (also a group name with `_`, and variations that make up the whole price).
+- The variation choice (fixed after 2.1.8): checkbox options and a negative option chosen once are accepted; a repeated option, two options of a
+  dropdown or radio group, and options or groups that don't exist are rejected; two groups with the same name each get their own option.
 - Tax by billing country, shipping by country, the surcharge, a JPY amount.
 - The order quantity (fixed after 2.1.5): the product's quantity when the buyer can't change it; otherwise a whole number of 1 or more.
 - The type used for the amount check (fixed after 2.1.5): a product with no saved type is checked as `one_time` when it has a price
@@ -178,6 +185,14 @@ The commit that fixes an issue removes it from `KNOWN_ISSUES` (or the `markTestI
 "Unconfirmed" means the tests show what the code does with the fake Stripe API, but it isn't reproduced with real Stripe in a browser yet.
 
 There are none at the moment.
+
+Fixed after 2.1.8:
+- Security: free and underpaid orders through variations (report of December 2026, ASP-013/014 and SP-217-001).
+  The variations weren't checked (a negative-priced option could be repeated, a dropdown group could get several options),
+  the buyer's amount (`asp_amount`, used when the product has no price) could be negative, and the free order check compared the coupon
+  with the product's price before the variations were added (a product priced by its variations has a price of 0, so any coupon passed).
+  `ASPVariations::resolve_selections()` now checks the choice before the payment and in the payment processing, a negative amount is rejected,
+  and the payment processing checks a free order again after the variations and the amount are added.
 
 Fixed after 2.1.7:
 - Security: stored XSS through the download link (report of December 2026). `get_download_url()` used the payment form's `asp_item_url` (base64)

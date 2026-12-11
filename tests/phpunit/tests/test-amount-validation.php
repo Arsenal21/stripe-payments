@@ -221,6 +221,84 @@ class Test_Amount_Validation extends WP_UnitTestCase {
 		$this->assertFalse( $valid );
 	}
 
+	/**
+	 * Variations only (Plan dropdown: Basic $10, Pro $50) and checkboxes (Extras: Loyalty discount - $5, Gift wrap + $2).
+	 */
+	private function variations_product() {
+		return ASP_Test_Factory::create_product(
+			'0',
+			array(
+				'asp_product_hide_amount_input' => '1',
+				'asp_variations_groups'         => array( 'Plan', 'Extras' ),
+				'asp_variations_names'          => array( array( 'Basic', 'Pro' ), array( 'Loyalty discount', 'Gift wrap' ) ),
+				'asp_variations_prices'         => array( array( '10', '50' ), array( '-5', '2' ) ),
+				'asp_variations_opts'           => array( array( 'type' => '0' ), array( 'type' => '2' ) ),
+			)
+		);
+	}
+
+	public function test_checkbox_variations_and_a_negative_option_chosen_once_are_accepted() {
+		$product_id = $this->variations_product();
+
+		list( $valid, $error ) = $this->validate( $product_id, '4700', '', array( 'price_variation' => 'Plan_1,Extras_0,Extras_1' ) );
+		$this->assertTrue( $valid, $error );
+
+		list( $valid, $error ) = $this->validate( $product_id, '4500', '', array( 'price_variation' => 'Plan_1,Extras_0' ) );
+		$this->assertTrue( $valid, $error );
+	}
+
+	/**
+	 * The security report of December 2026 (fixed after 2.1.8, ASP-014): a negative option repeated to stack its discount.
+	 */
+	public function test_a_repeated_variation_option_is_rejected() {
+		$product_id = $this->variations_product();
+
+		list( $valid, $error ) = $this->validate( $product_id, '1000', '', array( 'price_variation' => 'Plan_1' . str_repeat( ',Extras_0', 8 ) ) );
+		$this->assertFalse( $valid, 'Pro ($50) with the - $5 option 8 times was accepted for $10.' );
+		$this->assertSame( 'Invalid variation selected.', $error );
+
+		list( $valid ) = $this->validate( $product_id, '2000', '', array( 'price_variation' => 'Plan_0,Plan_0' ) );
+		$this->assertFalse( $valid, 'The same dropdown option twice.' );
+	}
+
+	public function test_two_options_of_a_dropdown_or_radio_group_are_rejected() {
+		$product_id = $this->variations_product();
+
+		list( $valid ) = $this->validate( $product_id, '6000', '', array( 'price_variation' => 'Plan_0,Plan_1' ) );
+		$this->assertFalse( $valid );
+
+		update_post_meta( $product_id, 'asp_variations_opts', array( array( 'type' => '1' ), array( 'type' => '2' ) ) );
+		list( $valid ) = $this->validate( $product_id, '6000', '', array( 'price_variation' => 'Plan_0,Plan_1' ) );
+		$this->assertFalse( $valid, 'Radio group.' );
+	}
+
+	public function test_a_variation_that_does_not_exist_is_rejected() {
+		$product_id = $this->variations_product();
+
+		foreach ( array( 'Plan_7', 'Size_0', 'Plan_x', 'Plan', 'Plan_-1' ) as $price_variation ) {
+			list( $valid, $error ) = $this->validate( $product_id, '1000', '', array( 'price_variation' => $price_variation ) );
+			$this->assertFalse( $valid, $price_variation );
+			$this->assertSame( 'Invalid variation selected.', $error, $price_variation );
+		}
+	}
+
+	/**
+	 * Two dropdown groups with the same name: the popup sends "Color_0,Color_1" (one option of each group).
+	 */
+	public function test_two_groups_with_the_same_name_still_work() {
+		$product_id = ASP_Test_Factory::create_product(
+			'10',
+			array(
+				'asp_variations_groups' => array( 'Color', 'Color' ),
+				'asp_variations_names'  => array( array( 'Red', 'Blue' ), array( 'Matte', 'Glossy' ) ),
+				'asp_variations_prices' => array( array( '0', '1' ), array( '0', '3' ) ),
+			)
+		);
+
+		list( $valid, $error ) = $this->validate( $product_id, '1400', '', array( 'price_variation' => 'Color_1,Color_1' ) );
+		$this->assertTrue( $valid, $error );
+	}
+
 	public function test_tax_by_billing_country() {
 		$product_id = ASP_Test_Factory::create_product(
 			'10',

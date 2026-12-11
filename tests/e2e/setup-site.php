@@ -93,6 +93,21 @@ $ids = array(
 	'no_coupons'  => ASP_Test_Factory::create_product( '10', array( 'asp_product_coupons_setting' => '0' ), 'E2E Product Without Coupons' ),
 	//Sold in a quantity of 2 that the buyer can't change ($50 each), and a flat $30 coupon (taken off each item).
 	'qty2'        => ASP_Test_Factory::create_product( '50', array( 'asp_product_quantity' => '2' ), 'E2E Pack Of Two' ),
+	//The variations make up the whole price: a Plan dropdown (Basic $10, Pro $50) and a "Loyalty discount" checkbox (- $5),
+	//with a download link.
+	'variations'  => ASP_Test_Factory::create_product(
+		'0',
+		array(
+			'asp_product_hide_amount_input' => '1',
+			'asp_product_upload'            => 'https://example.com/downloads/e2e-variations.pdf',
+			'asp_variations_groups'         => array( 'Plan', 'Extras' ),
+			'asp_variations_names'          => array( array( 'Basic', 'Pro' ), array( 'Loyalty discount', 'Gift wrap' ) ),
+			'asp_variations_prices'         => array( array( '10', '50' ), array( '-5', '2' ) ),
+			'asp_variations_urls'           => array( array( '', '' ), array( '', '' ) ),
+			'asp_variations_opts'           => array( array( 'type' => '0' ), array( 'type' => '2' ) ),
+		),
+		'E2E Variations Product'
+	),
 	//A $1 product with a download link.
 	'download'    => ASP_Test_Factory::create_product( '1', array( 'asp_product_upload' => 'https://example.com/downloads/e2e-file.pdf?a=1&b=2' ), 'E2E Download Product' ),
 	'flat_coupon' => ASP_Test_Factory::create_coupon( 'E2EFLAT30', '30', 'fixed' ),

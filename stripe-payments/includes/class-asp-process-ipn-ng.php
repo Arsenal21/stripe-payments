@@ -422,6 +422,11 @@ class ASP_Process_IPN_NG {
 
 		if ( empty( $price ) ) {
 			$post_price = $this->get_post_var( 'asp_amount', FILTER_SANITIZE_NUMBER_FLOAT );
+			//The buyer's amount: digits only (the popup sends it formatted, and the separators are removed). A negative amount
+			//would cancel out the price of the variations.
+			if ( ! empty( $post_price ) && ( ! is_string( $post_price ) || ! preg_match( '/^\d+$/', $post_price ) ) ) {
+				$this->ipn_completed( __( 'Invalid payment amount received.', 'stripe-payments' ) );
+			}
 			if ( $post_price ) {
 				$price = $post_price;
 			} else {
@@ -446,17 +451,25 @@ class ASP_Process_IPN_NG {
 			if ( ! empty( $v->variations ) ) {
 				//there are variations configured for the product
 				ASP_Debug_Logger::log( 'Processing variations.' );
+				$selections = array();
 				foreach ( $posted_variations as $grp_id => $var_id ) {
-					if ( is_array( $var_id ) && ! empty( $var_id ) ) {
+					if ( is_array( $var_id ) ) {
 						foreach ( $var_id as $p_var ) {
-							$var = $v->get_variation( $grp_id, $p_var );
-							if ( ! empty( $var ) ) {
-								$item->add_item( $var['name'], $var['price'] );
-								$variations[]  = array( $var['group_name'] . ' - ' . $var['name'], $var['price'] );
-								$var_applied[] = $var;
-							}
+							$selections[] = array( $grp_id, $p_var );
 						}
+					} else {
+						$selections[] = array( $grp_id, $var_id );
 					}
+				}
+				//Each option once, one option at most in a dropdown or radio group (the same check as before the PaymentIntent).
+				$resolved_variations = $v->resolve_selections( $selections );
+				if ( false === $resolved_variations ) {
+					$this->ipn_completed( __( 'Invalid variation selected.', 'stripe-payments' ) );
+				}
+				foreach ( $resolved_variations as $var ) {
+					$item->add_item( $var['name'], $var['price'] );
+					$variations[]  = array( $var['group_name'] . ' - ' . $var['name'], $var['price'] );
+					$var_applied[] = $var;
 				}
 			}
 		}
@@ -473,6 +486,17 @@ class ASP_Process_IPN_NG {
 				ASP_Debug_Logger::log( 'Coupon is valid for the product.' );
 			} else {
 				ASP_Debug_Logger::log( 'Coupon is invalid for the product.' );
+			}
+		}
+
+		//A free order (100% coupon, "free_" transaction ID): the coupon was checked against the product's price before the
+		//variations and the buyer's amount were added. Check it again against the whole order: the order must cost something
+		//and the coupon must cover all of it.
+		if ( ! empty( $p_data->is_zero_value ) ) {
+			$free_subtotal = round( ( $item->get_price() + $item->get_items_total() ) * $item->get_quantity(), 2 );
+			if ( ! $coupon_valid || $free_subtotal <= 0 || round( $item->get_discount_amount( $free_subtotal ), 2 ) < $free_subtotal ) {
+				ASP_Debug_Logger::log( sprintf( 'Free order rejected: subtotal %s, coupon valid: %s.', $free_subtotal, $coupon_valid ? 'yes' : 'no' ), false );
+				$this->ipn_completed( __( 'The coupon doesn\'t cover the whole order.', 'stripe-payments' ) );
 			}
 		}
 

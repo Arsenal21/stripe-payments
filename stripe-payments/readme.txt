@@ -157,6 +157,12 @@ None.
 
 == Changelog ==
 
+= WIP 2.1.9 =
+- Improved the checks of the payment data for products with variations: each variation option is counted once, a dropdown or radio group accepts only one option, and an option that doesn't exist is rejected.
+- The amount sent with the payment for products without a set price can't be negative.
+- A free order (100% coupon) is now checked against the whole order, including the chosen variations, and the order must cost something before the coupon.
+- Fixed: two variation groups with the same name used the first group's prices in the amount check before the payment.
+
 = 2.1.8 =
 - The download link of an order now always comes from the product, never from the submitted payment form, and the link is escaped on the checkout result page and in the [asp_show_my_transactions] shortcode.
 - Removed the old, unused minified copies of the payment popup's CSS and JavaScript files. The popup already loads the regular files, so nothing changes on the site.
