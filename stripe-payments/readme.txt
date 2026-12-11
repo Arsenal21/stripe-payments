@@ -5,7 +5,7 @@ Tags: stripe, stripe payments, stripe gateway, payment, payments, button, shortc
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.1.7
+Stable tag: 2.1.8
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -157,8 +157,8 @@ None.
 
 == Changelog ==
 
-= WIP 2.1.8 =
-- Security: the download link of an order now always comes from the product, never from the submitted payment form, and the link is escaped on the checkout result page and in the [asp_show_my_transactions] shortcode. Thanks to Wordfence for the report.
+= 2.1.8 =
+- The download link of an order now always comes from the product, never from the submitted payment form, and the link is escaped on the checkout result page and in the [asp_show_my_transactions] shortcode.
 - Removed the old, unused minified copies of the payment popup's CSS and JavaScript files. The popup already loads the regular files, so nothing changes on the site.
 - Fixed a PHP 8.2+ "Creation of dynamic property" deprecation notice for products that use tax variations.
 
