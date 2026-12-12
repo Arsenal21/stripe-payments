@@ -62,6 +62,8 @@ The main tests run twice: with the Stripe PHP SDK (the default) and with the plu
   payment processing: the negative option repeated 8 times, two options of a dropdown group, an option that doesn't exist;
   a negative `asp_amount` with a small payment; the free transaction ID of a 20% coupon with no variation, with Pro, and with Pro and a negative amount
   (the free order is created as incomplete before the check, so the test checks that it isn't paid). A 100% coupon still gives a free order for Pro.
+- The security report of December 2026 about the popup (fixed after 2.1.8): the payment popup doesn't contain the product's download link
+  or the variations' links, and the popup of a draft product returns 404 without the link.
 - The security report of December 2026 (fixed after 2.1.7, stored XSS): a payment form with its own download link (`asp_item_url`: a `javascript:` link
   with a double quote, or another site's file) still gives the product's link in the order, on the checkout result page and in the buyer email.
 
@@ -187,6 +189,9 @@ The commit that fixes an issue removes it from `KNOWN_ISSUES` (or the `markTestI
 There are none at the moment.
 
 Fixed after 2.1.8:
+- Security: the payment popup, which anyone can open before paying, had the product's download link (base64, in the `item_url` field and the
+  page data) and the variations' links (report of December 2026). The popup now sends the link only as the Secure Downloads placeholder
+  (`asp-sd-process`), never the variations' links, and the popup of a draft, pending or scheduled product is only for users who can edit it.
 - Security: free and underpaid orders through variations (report of December 2026, ASP-013/014 and SP-217-001).
   The variations weren't checked (a negative-priced option could be repeated, a dropdown group could get several options),
   the buyer's amount (`asp_amount`, used when the product has no price) could be negative, and the free order check compared the coupon

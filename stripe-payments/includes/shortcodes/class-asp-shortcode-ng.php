@@ -640,7 +640,7 @@ class ASP_Shortcode_NG {
 			'currency_variable'        => $currency_variable,
 			'locale'                   => ( empty( $checkout_lang ) ? 'auto' : $checkout_lang ),
 			'name'                     => htmlspecialchars_decode( $name ),
-			'url'                      => $url,
+			'url'                      => '', //The download link isn't put in the page; the payment processing takes it from the product.
 			'amount'                   => $price_in_cents,
 			'billingAddress'           => ( empty( $billing_address ) ? false : true ),
 			'shippingAddress'          => ( empty( $shipping_address ) ? false : true ),

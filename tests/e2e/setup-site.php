@@ -103,7 +103,7 @@ $ids = array(
 			'asp_variations_groups'         => array( 'Plan', 'Extras' ),
 			'asp_variations_names'          => array( array( 'Basic', 'Pro' ), array( 'Loyalty discount', 'Gift wrap' ) ),
 			'asp_variations_prices'         => array( array( '10', '50' ), array( '-5', '2' ) ),
-			'asp_variations_urls'           => array( array( '', '' ), array( '', '' ) ),
+			'asp_variations_urls'           => array( array( 'https://example.com/downloads/e2e-basic.pdf', 'https://example.com/downloads/e2e-pro.pdf' ), array( '', '' ) ),
 			'asp_variations_opts'           => array( array( 'type' => '0' ), array( 'type' => '2' ) ),
 		),
 		'E2E Variations Product'
@@ -115,6 +115,15 @@ $ids = array(
 	'free_coupon' => ASP_Test_Factory::create_coupon( 'E2EFREE', '100', 'perc' ),
 );
 delete_post_meta( $ids['no_type'], 'asp_product_type' );
+
+//A draft product with a download link (not published yet).
+$ids['draft'] = ASP_Test_Factory::create_product( '49', array( 'asp_product_upload' => 'https://example.com/downloads/e2e-draft.pdf' ), 'E2E Draft Product' );
+wp_update_post(
+	array(
+		'ID'          => $ids['draft'],
+		'post_status' => 'draft',
+	)
+);
 
 //A coupon only for the $1 product.
 $ids['cheap_coupon'] = ASP_Test_Factory::create_coupon(

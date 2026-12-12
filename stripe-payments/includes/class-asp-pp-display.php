@@ -95,6 +95,11 @@ class ASP_PP_Display {
 		if ( 'trash' === $post_status ) {
 			wp_die( __( 'This product is in the trash. Please restore this product from the trash if you want to use it', 'stripe-payments' ), '', 404 );
 		}
+		//A product that isn't published yet (draft, pending review, scheduled) can only be opened by users who can edit it.
+		//Private products keep working, because their buy button can be placed on a public page.
+		if ( ! in_array( $post_status, array( 'publish', 'private' ), true ) && ! current_user_can( 'edit_post', $product_id ) ) {
+			wp_die( __( 'This product is not available.', 'stripe-payments' ), '', 404 );
+		}
 
 		$a = array();
 
@@ -253,11 +258,12 @@ class ASP_PP_Display {
 			$variations_names           = get_post_meta( $product_id, 'asp_variations_names', true );
 			$variations_prices_orig     = get_post_meta( $product_id, 'asp_variations_prices', true );
 			$variations_prices          = apply_filters( 'asp_variations_prices_filter', $variations_prices_orig, $product_id );
-			$variations_urls            = get_post_meta( $product_id, 'asp_variations_urls', true );
 			$variations_opts            = get_post_meta( $product_id, 'asp_variations_opts', true );
 			$this->variations['names']  = $variations_names;
 			$this->variations['prices'] = $variations_prices;
-			$this->variations['urls']   = $variations_urls;
+			//The variations' download links are not sent to the popup: anyone can open it, and the payment processing
+			//takes the links from the product (ASPVariations).
+			$this->variations['urls']   = array();
 			$this->variations['opts']   = $variations_opts;
 		}
 
@@ -397,6 +403,12 @@ class ASP_PP_Display {
 		$data = apply_filters( 'asp-button-output-data-ready', $data, array( 'product_id' => $product_id ) );
 
 		$data = apply_filters( 'asp_ng_pp_data_ready', $data, array( 'product_id' => $product_id ) );
+
+		//The download link was only needed by the filters above (the Secure Downloads add-on saves it and puts its placeholder in its place).
+		//It must not be sent to the popup, which anyone can open before paying: the payment processing takes the link from the product.
+		if ( ! isset( $data['url'] ) || 'asp-sd-process' !== $data['url'] ) {
+			$data['url'] = '';
+		}
 
 		// Authorize Only
 		$auth_only = get_post_meta( $product_id, 'asp_product_authorize_only', true );

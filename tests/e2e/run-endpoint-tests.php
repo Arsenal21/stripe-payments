@@ -662,6 +662,15 @@ function run_round( $label, $via, $ids, $checkout_url ) {
 	$download = load_popup( $ids['download'] );
 	if ( null !== $download ) {
 		$product_link = 'https://example.com/downloads/e2e-file.pdf?a=1&b=2';
+
+		//The security report of December 2026 about the popup (fixed after 2.1.8): anyone can open the popup before paying,
+		//and it had the download link (base64, in the item_url field and the page data) and the variations' links.
+		$popup_body = http_request( 'GET', '/?asp_action=show_pp&product_id=' . $ids['download'] )['body'];
+		check( "{$t} The payment popup doesn't contain the product's download link", ! contains( $popup_body, base64_encode( $product_link ) ) && ! contains( $popup_body, 'e2e-file.pdf' ) && ! contains( $popup_body, 'name="item_url"' ), 'The link is in the popup.' );
+		$popup_body = http_request( 'GET', '/?asp_action=show_pp&product_id=' . $ids['variations'] )['body'];
+		check( "{$t} The payment popup doesn't contain the variations' download links", contains( $popup_body, 'Pro' ) && ! contains( $popup_body, 'e2e-pro.pdf' ) && ! contains( $popup_body, 'e2e-basic.pdf' ) && ! contains( $popup_body, 'e2e-variations.pdf' ), 'A link is in the popup.' );
+		$response = http_request( 'GET', '/?asp_action=show_pp&product_id=' . $ids['draft'] );
+		check( "{$t} The payment popup of a draft product isn't available", 404 === $response['status'] && ! contains( $response['body'], 'e2e-draft.pdf' ) && ! contains( $response['body'], base64_encode( 'https://example.com/downloads/e2e-draft.pdf' ) ), $response['status'] . ' ' . response_text( $response ) );
 		delete_site_option_value( 'asp_e2e_emails' );
 		foreach (
 			array(

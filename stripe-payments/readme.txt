@@ -162,6 +162,8 @@ None.
 - The amount sent with the payment for products without a set price can't be negative.
 - A free order (100% coupon) is now checked against the whole order, including the chosen variations, and the order must cost something before the coupon.
 - Fixed: two variation groups with the same name used the first group's prices in the amount check before the payment.
+- The payment popup no longer contains the product's download link or the variations' download links. The link is only given after the payment.
+- The payment popup of a product that isn't published yet (draft, pending review or scheduled) is only available to users who can edit the product.
 
 = 2.1.8 =
 - The download link of an order now always comes from the product, never from the submitted payment form, and the link is escaped on the checkout result page and in the [asp_show_my_transactions] shortcode.
