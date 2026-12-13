@@ -1,10 +1,18 @@
 <?php
 
+/**
+ * The buyer's session: checkout data (the form data, the captcha result, the order for the checkout result page) saved in a
+ * transient, whose key is in the buyer's asp_transient_id cookie.
+ *
+ * The cookie is only set when a checkout starts (the payment popup is loaded) or when there is data to save, not on every page.
+ * A visitor without the cookie has no session and reads nothing; a transient is never shared between visitors.
+ */
 class ASP_Session {
 
+	const COOKIE_NAME = 'asp_transient_id';
+
 	protected static $instance = null;
-	private $transient_id      = false;
-	private $trans_name;
+	private $transient_id      = '';
 
 	public function __construct() {
 		self::$instance = $this;
@@ -18,25 +26,52 @@ class ASP_Session {
 		return self::$instance;
 	}
 
-	private function get_transient_id() {
-		if ( empty( $this->transient_id ) ) {
-			$this->transient_id = md5( uniqid( 'asp', true ) );
+	/**
+	 * Uses the session of the visitor's cookie, if there is one. Doesn't start a session.
+	 */
+	public function init() {
+		$cookie_id = isset( $_COOKIE[ self::COOKIE_NAME ] ) ? $_COOKIE[ self::COOKIE_NAME ] : '';
+		//Only an ID in the format the plugin creates is accepted.
+		$this->transient_id = is_string( $cookie_id ) && preg_match( '/^[0-9a-f]{32}$/D', $cookie_id ) ? $cookie_id : '';
+	}
+
+	/**
+	 * Starts a session for a visitor who doesn't have one: creates the ID and sets the cookie.
+	 * Call it before the page output. After the output started, the session only lasts for the current request.
+	 */
+	public function start() {
+		if ( '' !== $this->transient_id ) {
+			return;
 		}
-		return $this->transient_id;
+		$this->transient_id = bin2hex( random_bytes( 16 ) );
+		if ( ! headers_sent() ) {
+			$cookiepath    = ! defined( 'COOKIEPATH' ) ? '/' : COOKIEPATH;
+			$cookie_domain = ! defined( 'COOKIE_DOMAIN' ) ? '' : (string) COOKIE_DOMAIN;
+			//HttpOnly: no script needs to read it.
+			setcookie( self::COOKIE_NAME, $this->transient_id, time() + 604800, $cookiepath, $cookie_domain, false, true );
+		}
+	}
+
+	private function get_transient_name() {
+		return 'asp_session_data_' . $this->transient_id;
 	}
 
 	public function set_transient_data( $name, $data ) {
-		$curr_data = get_transient( $this->trans_name );
+		$this->start();
+		$curr_data = get_transient( $this->get_transient_name() );
 		if ( empty( $curr_data ) ) {
 			$curr_data = array();
 		}
 		$curr_data[ $name ] = wp_json_encode( $data );
-		delete_transient( $this->trans_name );
-		set_transient( $this->trans_name, $curr_data, 3600 );
+		delete_transient( $this->get_transient_name() );
+		set_transient( $this->get_transient_name(), $curr_data, 3600 );
 	}
 
 	public function get_transient_data( $name, $default = false ) {
-		$curr_data = get_transient( $this->trans_name );
+		if ( '' === $this->transient_id ) {
+			return $default;
+		}
+		$curr_data = get_transient( $this->get_transient_name() );
 		if ( empty( $curr_data ) ) {
 			return $default;
 		}
@@ -44,27 +79,6 @@ class ASP_Session {
 			return $default;
 		}
 		return json_decode( $curr_data[ $name ], true );
-	}
-
-	public function init() {
-                $asp_class = AcceptStripePayments::get_instance();
-            	$dont_use_cookie = $asp_class->get_setting( 'dont_use_cookie' );
-		if ( $dont_use_cookie ) {
-			//Don't use cookie option is enabled.
-			return;
-		}
-                
-		$cookie_transient_id = isset( $_COOKIE['asp_transient_id'] ) ? sanitize_text_field( stripslashes ( $_COOKIE['asp_transient_id'] ) ) : '';
-		if ( empty( $cookie_transient_id ) ) {
-			if ( ! headers_sent() ) {
-				$cookiepath    = ! defined( 'COOKIEPATH' ) ? '/' : COOKIEPATH;
-				$cookie_domain = ! defined( 'COOKIE_DOMAIN' ) ? false : COOKIE_DOMAIN;
-				setcookie( 'asp_transient_id', $this->get_transient_id(), time() + 604800, $cookiepath, $cookie_domain );
-			}
-		} else {
-			$this->transient_id = $cookie_transient_id;
-		}
-		$this->trans_name = 'asp_session_data_' . $this->get_transient_id();
 	}
 
 }

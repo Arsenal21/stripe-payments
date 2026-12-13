@@ -38,6 +38,43 @@ class AcceptStripePaymentsShortcode {
 		    add_shortcode( 'asp_available_quantity', array( $this, 'show_available_quantity' ) );
 
 			add_filter( 'widget_text', 'do_shortcode' );
+
+			add_action( 'template_redirect', array( $this, 'dont_cache_checkout_result_page' ) );
+		}
+	}
+
+	/**
+	 * Sends the no-cache headers for the checkout result page before its output starts. The page shows the visitor's own order,
+	 * so a host's or CDN's cache must not save it.
+	 */
+	public function dont_cache_checkout_result_page() {
+		if ( $this->is_checkout_result_page() ) {
+			$this->send_no_cache();
+		}
+	}
+
+	/**
+	 * The page from the settings ("Checkout Result Page URL"), or a page with one of the checkout result shortcodes in its content.
+	 */
+	public function is_checkout_result_page() {
+		$post = is_singular() ? get_queried_object() : null;
+		if ( ! $post instanceof WP_Post ) {
+			return false;
+		}
+		if ( has_shortcode( $post->post_content, 'accept_stripe_payment_checkout' ) || has_shortcode( $post->post_content, 'accept_stripe_payment_checkout_error' ) ) {
+			return true;
+		}
+		//A page builder can keep the shortcode outside of the post content.
+		$checkout_url = (string) $this->AcceptStripePayments->get_setting( 'checkout_url' );
+		return '' !== $checkout_url && untrailingslashit( set_url_scheme( $checkout_url, 'https' ) ) === untrailingslashit( set_url_scheme( get_permalink( $post ), 'https' ) );
+	}
+
+	private function send_no_cache() {
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
+		}
+		if ( ! headers_sent() ) {
+			nocache_headers();
 		}
 	}
 
@@ -416,9 +453,7 @@ class AcceptStripePaymentsShortcode {
 	}
 
 	function shortcode_accept_stripe_payment_checkout( $atts, $content = '' ) {
-		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
-			define( 'DONOTCACHEPAGE', true );
-		}
+		$this->send_no_cache();
 
 		$aspData = array();
 		$sess    = ASP_Session::get_instance();
@@ -587,6 +622,8 @@ class AcceptStripePaymentsShortcode {
 	}
 
 	function shortcode_accept_stripe_payment_checkout_error( $atts, $content = '' ) {
+		$this->send_no_cache();
+
 		$aspData = array();
 		$sess    = ASP_Session::get_instance();
 		$aspData = $sess->get_transient_data( 'asp_data' );

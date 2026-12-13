@@ -157,6 +157,12 @@ None.
 
 == Changelog ==
 
+= WIP 2.1.10 =
+- The plugin's cookie (asp_transient_id) is now only set when a checkout starts (when the payment popup is loaded), not on every page of the site.
+- Removed the "Don't Use Cookie" option. With the option enabled, all visitors shared the same checkout data, so the checkout result page could show another buyer's order. Note for sites that had it enabled: the checkout now sets this cookie, because it is needed to keep each buyer's order separate. You may want to mention it in your cookie policy.
+- The checkout result page now tells the browser and the caches (the host's or a CDN's) not to save the page.
+- The "tax" parameter of the [asp_product] shortcode is now passed to the payment popup in its URL (signed), instead of being saved in the visitor's session.
+
 = 2.1.9 =
 - Improved the checks of the payment data for products with variations: each variation option is counted once, a dropdown or radio group accepts only one option, and an option that doesn't exist is rejected.
 - The amount sent with the payment for products without a set price can't be negative.

@@ -50,6 +50,13 @@ class ASP_Process_IPN_NG {
 
 		$sess      = ASP_Session::get_instance();
 		$form_data = $sess->get_transient_data( 'asp_pp_form_data' );
+		$post_data = array();
+
+		if ( ! is_array( $form_data ) ) {
+			//No session (for example, it expired or the browser doesn't accept cookies).
+			ASP_Debug_Logger::log( 'handle_next_action_results() - no saved form data for this visitor.', false );
+			$form_data = array();
+		}
 
 		foreach ( $form_data as $name => $value ) {
 			$post_data[ 'asp_' . $name ] = $value;

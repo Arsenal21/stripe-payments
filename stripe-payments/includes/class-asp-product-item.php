@@ -33,10 +33,41 @@ class ASP_Product_Item {
 			$btn_uniq_id = isset( $_GET['btn_uniq_id'] ) ? sanitize_text_field( stripslashes ( $_GET['btn_uniq_id'] ) ) : '';
 			if ( ! empty( $btn_uniq_id ) ) {
                 ASP_Debug_Logger::log( 'Using the btn_uniq_id parameter. Value of btn_uniq_id: ' . $btn_uniq_id, true );
-				$this->sess = ASP_Session::get_instance();
-				$this->overriden_data = $this->sess->get_transient_data( 'overriden_data_' . $btn_uniq_id );
+				$tax_override = $this->get_tax_from_token( $btn_uniq_id );
+				if ( false !== $tax_override ) {
+					$this->overriden_data = array( 'tax' => $tax_override );
+				}
 			}
 		}
+	}
+
+	/**
+	 * The shortcode's "tax" parameter for the payment popup's URL (btn_uniq_id): the tax and a signature for this product,
+	 * so a visitor can't change it.
+	 *
+	 * @param mixed $tax The tax in percent.
+	 *
+	 * @return string Example: "8.5_" and the signature.
+	 */
+	public function get_tax_override_token( $tax ) {
+		//PHP 7.4 uses the locale's decimal separator when it converts a float to a string.
+		$tax = str_replace( ',', '.', (string) (float) $tax );
+		return $tax . '_' . wp_hash( 'asp_tax_override|' . intval( $this->post_id ) . '|' . $tax );
+	}
+
+	/**
+	 * The tax of a token from get_tax_override_token().
+	 *
+	 * @param string $token
+	 *
+	 * @return string|false False if the token isn't valid for this product.
+	 */
+	private function get_tax_from_token( $token ) {
+		$parts = explode( '_', $token );
+		if ( 2 !== count( $parts ) || ! is_numeric( $parts[0] ) ) {
+			return false;
+		}
+		return hash_equals( $this->get_tax_override_token( $parts[0] ), $token ) ? $parts[0] : false;
 	}
 
 	private function in_cents( $amount ) {

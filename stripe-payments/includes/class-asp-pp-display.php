@@ -67,6 +67,9 @@ class ASP_PP_Display {
 			header( 'Pragma: no-cache' );
 		}
 
+		//The checkout starts here: set the session cookie before the output, so that all the popup's requests use the same session.
+		ASP_Session::get_instance()->start();
+
 		$product_id = filter_input( INPUT_GET, 'product_id', FILTER_SANITIZE_NUMBER_INT );
 
 		$this->item = new ASP_Product_Item( $product_id );

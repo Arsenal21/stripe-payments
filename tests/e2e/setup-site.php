@@ -153,4 +153,14 @@ foreach (
 	);
 }
 
+//A page with the ebook's button and its own tax (20% instead of the product's 10%).
+$ids['tax_page'] = wp_insert_post(
+	array(
+		'post_type'    => 'page',
+		'post_status'  => 'publish',
+		'post_title'   => 'tax_page',
+		'post_content' => '[asp_product id="' . $ids['ebook'] . '" tax="20"]',
+	)
+);
+
 echo "\n" . wp_json_encode( $ids ) . "\n";

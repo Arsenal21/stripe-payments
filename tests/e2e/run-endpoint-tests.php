@@ -95,11 +95,12 @@ function wp_cli( $command ) {
 /**
  * Sends a request (redirects are not followed).
  *
- * @return array The HTTP status code, the body and the Location header.
+ * @return array The HTTP status code, the body, the Location header and all the response headers (text).
  */
 function http_request( $method, $endpoint, $fields = null, $headers = array() ) {
 	global $url, $cookie_jar;
-	$location = '';
+	$location         = '';
+	$response_headers = '';
 	$curl     = curl_init( $url . $endpoint );
 	curl_setopt_array(
 		$curl,
@@ -110,7 +111,8 @@ function http_request( $method, $endpoint, $fields = null, $headers = array() ) 
 			CURLOPT_FOLLOWLOCATION => false,
 			CURLOPT_TIMEOUT        => 30,
 			CURLOPT_USERAGENT      => E2E_USER_AGENT,
-			CURLOPT_HEADERFUNCTION => function ( $curl, $header ) use ( &$location ) {
+			CURLOPT_HEADERFUNCTION => function ( $curl, $header ) use ( &$location, &$response_headers ) {
+				$response_headers .= $header;
 				if ( 0 === stripos( $header, 'Location:' ) ) {
 					$location = trim( substr( $header, 9 ) );
 				}
@@ -133,6 +135,7 @@ function http_request( $method, $endpoint, $fields = null, $headers = array() ) 
 		'status'   => $status,
 		'body'     => $body,
 		'location' => $location,
+		'headers'  => $response_headers,
 	);
 }
 
@@ -1084,6 +1087,84 @@ function run_captcha_tests( $type, $label, $ids ) {
 	update_site_settings( array( 'captcha_type' => '' ) );
 }
 
+/** The value of the plugin's session cookie that a response sets ('' if it doesn't set it). */
+function session_cookie_set_by( $response ) {
+	return preg_match( '/^Set-Cookie:\s*asp_transient_id=([^;\s]*)/mi', $response['headers'], $m ) ? $m[1] : '';
+}
+
+/**
+ * The buyer's session (fixed after 2.1.9). The "Don't Use Cookie" setting made all visitors share one session: anyone who opened
+ * the checkout result page saw the last buyer's order. The setting is gone, and the cookie is only set when a checkout starts.
+ * These tests run with the old setting still saved as on.
+ */
+function run_session_tests( $ids ) {
+	$t = '[Session]';
+	reset_round( $ids );
+	update_site_settings( array( 'dont_use_cookie' => 1 ) );
+	$settings    = get_site_option_value( 'AcceptStripePayments-settings' );
+	$result_page = array( 'location' => $settings['checkout_url'] );
+
+	//Normal pages don't set the cookie.
+	new_session();
+	$page = http_request( 'GET', '/?page_id=' . $ids['tax_page'] );
+	check( "{$t} A page with a buy button doesn't set the session cookie", 200 === $page['status'] && contains( $page['body'], 'asp_ng_button_' ) && '' === session_cookie_set_by( $page ), $page['headers'] );
+	$response = follow_redirect( $result_page );
+	check( "{$t} The checkout result page without an order doesn't set the session cookie", 200 === $response['status'] && '' === session_cookie_set_by( $response ), $response['headers'] );
+	check( "{$t} The checkout result page must not be cached, also without an order", (bool) preg_match( '/^Cache-Control:.*no-cache/mi', $response['headers'] ), $response['headers'] );
+
+	//The shortcode's tax goes to the popup in its URL (it was saved in the session).
+	if ( check( "{$t} The button with its own tax has the signed tax in the popup's URL", (bool) preg_match( '/btn_uniq_id=(20_([0-9a-f]+))/', $page['body'], $m ), response_text( $page ) ) ) {
+		$popup_url = '/?asp_action=show_pp&product_id=' . $ids['ebook'] . '&btn_uniq_id=';
+		$popup     = http_request( 'GET', $popup_url . $m[1] );
+		check( "{$t} The popup uses the shortcode's tax (20%)", (bool) preg_match( '/"tax":"?20\b/', $popup['body'] ), response_text( $popup ) );
+		$popup = http_request( 'GET', $popup_url . '0_' . $m[2] );
+		check( "{$t} A changed tax in the popup's URL is ignored (the product's 10% is used)", (bool) preg_match( '/"tax":"?10\b/', $popup['body'] ), response_text( $popup ) );
+	}
+
+	//The popup starts the session.
+	$buyer  = new_session();
+	$popup  = http_request( 'GET', '/?asp_action=show_pp&product_id=' . $ids['ebook'] );
+	$cookie = session_cookie_set_by( $popup );
+	check( "{$t} The payment popup sets the session cookie (a random ID, HttpOnly)", (bool) preg_match( '/^[0-9a-f]{32}$/', $cookie ) && (bool) preg_match( '/^Set-Cookie:\s*asp_transient_id=.*HttpOnly/mi', $popup['headers'] ), $popup['headers'] );
+	$popup = http_request( 'GET', '/?asp_action=show_pp&product_id=' . $ids['ebook'] );
+	check( "{$t} Loading the popup again keeps the same session", '' === session_cookie_set_by( $popup ), $popup['headers'] );
+
+	//A buyer pays. Other visitors don't see the order.
+	$ebook = load_popup( $ids['ebook'] );
+	if ( null !== $ebook ) {
+		$pi_id    = add_paid_payment_intent( 1100, 'usd', $ids['ebook'] );
+		$response = submit_payment( $ids['ebook'], $ebook['payment_form'], $pi_id );
+		check( "{$t} The payment keeps the popup's session", '' === session_cookie_set_by( $response ), $response['headers'] );
+		$page = follow_redirect( $response );
+		check( "{$t} The buyer sees the order on the checkout result page", contains( $page['body'], 'Thank you for your payment.' ), response_text( $page ) );
+		check( "{$t} The checkout result page with the order must not be cached", (bool) preg_match( '/^Cache-Control:.*no-cache/mi', $page['headers'] ), $page['headers'] );
+
+		use_session( null );
+		$page = follow_redirect( $result_page );
+		check( "{$t} A visitor without a session doesn't see the buyer's order", 200 === $page['status'] && ! contains( $page['body'], 'Thank you for your payment.' ) && ! contains( $page['body'], 'buyer@example.com' ), response_text( $page ) );
+		new_session();
+		load_popup( $ids['ebook'] );
+		$page = follow_redirect( $result_page );
+		check( "{$t} Another buyer (with a session) doesn't see the order", 200 === $page['status'] && ! contains( $page['body'], 'Thank you for your payment.' ), response_text( $page ) );
+		use_session( $buyer );
+		$page = follow_redirect( $result_page );
+		check( "{$t} The buyer still sees the order after the other visitors", contains( $page['body'], 'Thank you for your payment.' ), response_text( $page ) );
+
+		//The 3D Secure return needs the form data from the buyer's own session.
+		$pi_id    = add_paid_payment_intent( 1100, 'usd', $ids['ebook'], array( 'status' => 'requires_action' ) );
+		$response = three_d_secure_return( $ids['ebook'], $ebook, $pi_id );
+		$order    = order_for_pi( $pi_id );
+		check( "{$t} 3D Secure: the return completes the order in the buyer's session", 302 === $response['status'] && 'paid' === post_meta( $order, 'asp_order_status' ), response_text( $response ) . ' ' . order_summary( $order ) );
+	}
+
+	//A cookie that isn't in the plugin's format isn't used.
+	use_session( null );
+	$popup = http_request( 'GET', '/?asp_action=show_pp&product_id=' . $ids['ebook'], null, array( 'Cookie: asp_transient_id=chosen-by-the-visitor' ) );
+	check( "{$t} A session cookie in another format is replaced", (bool) preg_match( '/^[0-9a-f]{32}$/', session_cookie_set_by( $popup ) ), $popup['headers'] );
+
+	update_site_settings( array( 'dont_use_cookie' => 0 ) );
+}
+
 //Create the test data.
 $setup_output = wp_cli( 'eval-file ' . escapeshellarg( __DIR__ . '/setup-site.php' ) );
 $lines        = array_filter( array_map( 'trim', explode( "\n", $setup_output ) ) );
@@ -1101,6 +1182,9 @@ run_round( 'Stripe PHP SDK', 'sdk', $ids, $checkout_url );
 update_site_settings( array( 'dont_use_stripe_php_sdk' => 1 ) );
 run_round( "Plugin's own API client", 'wp', $ids, $checkout_url );
 update_site_settings( array( 'dont_use_stripe_php_sdk' => 0 ) );
+
+echo "--- Session ---\n";
+run_session_tests( $ids );
 
 echo "--- Captcha ---\n";
 run_captcha_tests( 'recaptcha', 'reCAPTCHA', $ids );

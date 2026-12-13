@@ -188,10 +188,8 @@ class ASP_Shortcode_NG {
 		}
 
 		if ( isset( $atts['tax'] ) ) {
-			//save tax overidden data to session
-			$uniq_id = uniqid( 'asp_button', true );
-			$sess = ASP_Session::get_instance();
-			$sess->set_transient_data( 'overriden_data_' . $uniq_id, array( 'tax' => $tax ) );
+			//The popup gets the shortcode's tax in its URL, signed. It isn't saved in the session, because showing a button must not set a cookie.
+			$uniq_id = $item->get_tax_override_token( $tax );
 		}
 
 		$quantity = $item->get_quantity();

@@ -32,7 +32,7 @@ The test files must stay PHP 7.4-compatible (the oldest PHP version in the workf
 ## Endpoint tests ([e2e/run-endpoint-tests.php](e2e/run-endpoint-tests.php))
 
 The site is set up with WP-CLI; [e2e/setup-site.php](e2e/setup-site.php) saves the settings and creates the products, the coupons
-and two pages with the `[accept_stripe_payment]` shortcode.
+two pages with the `[accept_stripe_payment]` shortcode and a page with `[asp_product tax="20"]`.
 [e2e/mu-plugin-fake-stripe-api.php](e2e/mu-plugin-fake-stripe-api.php) is a fake Stripe API (customers, PaymentIntents with confirm/capture/cancel, charges)
 that answers both the Stripe PHP SDK and the plugin's own API client. It also answers the reCAPTCHA and hCaptcha verification
 (the token `e2e-captcha-pass` is solved) and keeps the emails instead of sending them.
@@ -88,6 +88,14 @@ The main tests run twice: with the Stripe PHP SDK (the default) and with the plu
   for a donation, and accepts a partial one.
 - A PaymentIntent with a declined (failed) charge: no order, no email, the error on the checkout result page.
 - A "processing" PaymentIntent with a pending charge (payment methods that confirm later, like ACH) still completes the order.
+
+**Session** (once, after the two rounds, with the removed "Don't Use Cookie" setting still saved as on; fixed after 2.1.9)
+- A page with a buy button and the checkout result page without an order don't set the session cookie; the payment popup sets it (a random ID, HttpOnly)
+  and the next requests keep it. A cookie in another format is replaced.
+- The buyer sees the order on the checkout result page; a visitor without a session and another buyer don't.
+- The checkout result page has the no-cache headers, with and without an order.
+- The 3D Secure return completes the order in the buyer's session.
+- The popup uses the tax of `[asp_product tax="20"]` from its URL; a changed tax is ignored.
 
 **Captcha** (once, after the two rounds; reCAPTCHA, then hCaptcha)
 - The create PaymentIntent request is rejected without the captcha and after a wrong captcha token; it succeeds after the solved captcha.
@@ -172,6 +180,12 @@ The main tests run twice: with the Stripe PHP SDK (the default) and with the plu
 - The checkout result page (the default page, and a customized page with `{item_url}` and `{download_url}`) and `[asp_show_my_transactions]`
   escape the link with `esc_url()`, for orders saved before the fix.
 
+**Session** (test-session.php, `ASP_Session`)
+- The data is kept for the same cookie; a visitor without the cookie or with another one doesn't get it, also when the removed "Don't Use Cookie" setting is saved as on.
+- Only a cookie in the plugin's format (32 characters, 0-9 and a-f) is accepted.
+- `[asp_product tax="20"]` doesn't start a session; its tax is signed for the product, so a changed tax or the tax of another product is ignored.
+- The checkout result page is recognized (the shortcodes in the content, or the page from the settings) to send the no-cache headers.
+
 **IP address** (test-ip-address.php)
 - The connection address (REMOTE_ADDR) is used when there is no X-Forwarded-For header; the first X-Forwarded-For address is used when there is one (see Decisions).
 - The `asp_get_user_ip_address` filter can change the address.
@@ -189,6 +203,11 @@ The commit that fixes an issue removes it from `KNOWN_ISSUES` (or the `markTestI
 "Unconfirmed" means the tests show what the code does with the fake Stripe API, but it isn't reproduced with real Stripe in a browser yet.
 
 There are none at the moment.
+
+Fixed after 2.1.9:
+- With "Don't Use Cookie" on, the session's transient had no visitor ID, so all visitors shared one session: the checkout result page showed the last
+  buyer's order for up to an hour, and the form data of two buyers could mix. The setting is removed, the cookie is only set when a checkout starts,
+  and a visitor without it has no session.
 
 Fixed after 2.1.8:
 - Security: the payment popup, which anyone can open before paying, had the product's download link (base64, in the `item_url` field and the
