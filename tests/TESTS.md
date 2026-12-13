@@ -10,7 +10,9 @@ The workflow file is [.github/workflows/plugin-tests-main.yml](../.github/workfl
 Run it before a release and after bigger changes.
 
 A separate, light workflow, [.github/workflows/php-compatibility-test.yml](../.github/workflows/php-compatibility-test.yml), runs on every push and pull request to master
-(it activates the plugin and runs two shortcodes). A pull request can't be merged until it passes, so keep it fast; full tests go in the Plugin Tests workflow.
+(it activates the plugin, runs two shortcodes, and checks with [check-version.php](check-version.php) that the version number is the same in the
+plugin header, the `WP_ASP_PLUGIN_VERSION` constant, the readme's `Stable tag:` and the newest changelog heading; a `= WIP x.y.z =` heading can be
+above it). The version check is here because the release commit usually comes after the full tests. A pull request can't be merged until it passes, so keep it fast; full tests go in the Plugin Tests workflow.
 
 | Group | What it is | PHP versions | Files |
 |---|---|---|---|
