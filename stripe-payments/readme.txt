@@ -5,7 +5,7 @@ Tags: stripe, stripe payments, stripe gateway, payment, payments, button, shortc
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.1.8
+Stable tag: 2.1.9
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -157,7 +157,7 @@ None.
 
 == Changelog ==
 
-= WIP 2.1.9 =
+= 2.1.9 =
 - Improved the checks of the payment data for products with variations: each variation option is counted once, a dropdown or radio group accepts only one option, and an option that doesn't exist is rejected.
 - The amount sent with the payment for products without a set price can't be negative.
 - A free order (100% coupon) is now checked against the whole order, including the chosen variations, and the order must cost something before the coupon.
