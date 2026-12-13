@@ -162,6 +162,7 @@ None.
 - Removed the "Don't Use Cookie" option. With the option enabled, all visitors shared the same checkout data, so the checkout result page could show another buyer's order. Note for sites that had it enabled: the checkout now sets this cookie, because it is needed to keep each buyer's order separate. You may want to mention it in your cookie policy.
 - The checkout result page now tells the browser and the caches (the host's or a CDN's) not to save the page.
 - The "tax" parameter of the [asp_product] shortcode is now passed to the payment popup in its URL (signed), instead of being saved in the visitor's session.
+- Fixed: a payment failed with "Price validation failed" when the "tax" parameter of the [asp_product] shortcode was different from the product's tax.
 
 = 2.1.9 =
 - Improved the checks of the payment data for products with variations: each variation option is counted once, a dropdown or radio group accepts only one option, and an option that doesn't exist is rejected.

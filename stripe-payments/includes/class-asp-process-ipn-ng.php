@@ -246,6 +246,8 @@ class ASP_Process_IPN_NG {
 		}
 
 		$item = new ASP_Product_Item( $prod_id );
+		//The signed tax of the [asp_product tax="..."] shortcode: the same tax as in the popup and in the amount check before the payment.
+		$item->apply_tax_override_token( $this->get_post_var( 'asp_btn_uniq_id' ) );
 
 		ASP_Debug_Logger::log( 'Firing asp_ng_process_ipn_product_item_override filter.' );
 

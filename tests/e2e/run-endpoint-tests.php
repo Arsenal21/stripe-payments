@@ -452,20 +452,23 @@ function order_action_nonce( $order_id ) {
  * The 3D Secure return: the popup saves its form (asp_pp_save_form_data), then Stripe sends the buyer to the
  * asp_next_action_results request, which confirms the PaymentIntent and processes the payment. Uses the current session.
  */
-function three_d_secure_return( $product_id, $popup, $pi_id ) {
+function three_d_secure_return( $product_id, $popup, $pi_id, $extra = array() ) {
 	ajax_request(
 		array(
 			'action'    => 'asp_pp_save_form_data',
 			'nonce'     => $popup['ajax'],
 			'form_data' => http_build_query(
-				array(
-					'product_id'         => (string) $product_id,
-					'payment_form_nonce' => $popup['payment_form'],
-					'is_live'            => '0',
-					'quantity'           => '1',
-					'billing_name'       => 'E2E Buyer',
-					'email'              => 'buyer@example.com',
-					'thankyou_page_url'  => '',
+				array_merge(
+					array(
+						'product_id'         => (string) $product_id,
+						'payment_form_nonce' => $popup['payment_form'],
+						'is_live'            => '0',
+						'quantity'           => '1',
+						'billing_name'       => 'E2E Buyer',
+						'email'              => 'buyer@example.com',
+						'thankyou_page_url'  => '',
+					),
+					$extra
 				)
 			),
 		)
@@ -1165,6 +1168,63 @@ function run_session_tests( $ids ) {
 	update_site_settings( array( 'dont_use_cookie' => 0 ) );
 }
 
+/**
+ * A payment with the shortcode's own tax: [asp_product tax="20"] for the ebook ($10 + 10% tax). Fixed after 2.1.9: the popup showed
+ * $12.00, but the amount check before the payment used the product's tax, so the payment was rejected ("Price validation failed").
+ */
+function run_shortcode_tax_tests( $ids ) {
+	$t = '[Shortcode tax]';
+	reset_round( $ids );
+	$page  = http_request( 'GET', '/?page_id=' . $ids['tax_page'] );
+	$ebook = load_popup( $ids['ebook'] );
+	if ( null === $ebook || ! check( "{$t} The page has the signed tax", (bool) preg_match( '/btn_uniq_id=(20_([0-9a-f]+))/', $page['body'], $m ), response_text( $page ) ) ) {
+		return;
+	}
+	$token   = $m[1];
+	$changed = '0_' . $m[2];
+
+	$result = create_pi( $ids['ebook'], $ebook, 1200, 'USD', '1', array( 'btn_uniq_id' => $token ) );
+	if ( check( "{$t} The amount with the shortcode's 20% tax is accepted before the payment", ! empty( $result['pi_id'] ), error_of( $result ) ) ) {
+		submit_payment( $ids['ebook'], $ebook['payment_form'], $result['pi_id'], array( 'asp_btn_uniq_id' => $token ) );
+		$order = order_for_pi( $result['pi_id'] );
+		check( "{$t} The order is paid with the 20% tax", 'paid' === post_meta( $order, 'asp_order_status' ) && '[Test Mode] 1 x E2E Ebook - $12.00' === post_field( $order, 'post_title' ) && contains( post_meta( $order, 'order_data' ), '"tax_perc"' ), order_summary( $order ) );
+		$buyer_email = find_email( 'buyer@example.com' );
+		check( "{$t} The buyer email has the total with the 20% tax", null !== $buyer_email && contains( $buyer_email['message'], 'Total Amount: $12.00' ), json_encode( $buyer_email ) );
+	}
+	$result = create_pi( $ids['ebook'], $ebook, 2400, 'USD', '2', array( 'btn_uniq_id' => $token ) );
+	check( "{$t} The shortcode's tax is used for 2 items", ! empty( $result['pi_id'] ), error_of( $result ) );
+
+	foreach (
+		array(
+			'the product\'s 10% tax with the shortcode\'s tax' => array( 1100, array( 'btn_uniq_id' => $token ) ),
+			'no tax with a changed tax'                        => array( 1000, array( 'btn_uniq_id' => $changed ) ),
+			'no tax with an array as the tax'                  => array( 1000, array( 'btn_uniq_id' => array( $changed ) ) ),
+			'the 20% tax without the shortcode\'s tax'         => array( 1200, array() ),
+		) as $case => $request
+	) {
+		$result = create_pi( $ids['ebook'], $ebook, $request[0], 'USD', '1', $request[1] );
+		check( "{$t} Rejected before the payment: {$case}", contains( error_of( $result ), 'Price validation failed' ), error_of( $result ) );
+	}
+
+	//The payment processing checks the same tax.
+	delete_site_option_value( 'asp_e2e_emails' );
+	$pi_id    = add_paid_payment_intent( 1100, 'usd', $ids['ebook'] );
+	$response = submit_payment( $ids['ebook'], $ebook['payment_form'], $pi_id, array( 'asp_btn_uniq_id' => $token ) );
+	check_rejected_payment( "{$t} A payment with only the product's tax doesn't complete an order with the shortcode's tax", $pi_id, $response );
+	$pi_id    = add_paid_payment_intent( 1000, 'usd', $ids['ebook'] );
+	$response = submit_payment( $ids['ebook'], $ebook['payment_form'], $pi_id, array( 'asp_btn_uniq_id' => $changed ) );
+	check_rejected_payment( "{$t} A payment without tax doesn't complete an order with a changed tax", $pi_id, $response );
+
+	//3D Secure (and the redirect payment methods of the add-ons) take the tax from the saved form.
+	new_session();
+	$pi_id    = add_paid_payment_intent( 1200, 'usd', $ids['ebook'], array( 'status' => 'requires_action' ) );
+	$response = three_d_secure_return( $ids['ebook'], $ebook, $pi_id, array( 'btn_uniq_id' => $token ) );
+	use_session( null );
+	$order = order_for_pi( $pi_id );
+	check( "{$t} 3D Secure: the order is paid with the 20% tax", 'paid' === post_meta( $order, 'asp_order_status' ) && contains( post_field( $order, 'post_title' ), '$12.00' ), response_text( $response ) . ' ' . order_summary( $order ) );
+	reset_limits();
+}
+
 //Create the test data.
 $setup_output = wp_cli( 'eval-file ' . escapeshellarg( __DIR__ . '/setup-site.php' ) );
 $lines        = array_filter( array_map( 'trim', explode( "\n", $setup_output ) ) );
@@ -1185,6 +1245,9 @@ update_site_settings( array( 'dont_use_stripe_php_sdk' => 0 ) );
 
 echo "--- Session ---\n";
 run_session_tests( $ids );
+
+echo "--- Shortcode tax ---\n";
+run_shortcode_tax_tests( $ids );
 
 echo "--- Captcha ---\n";
 run_captcha_tests( 'recaptcha', 'reCAPTCHA', $ids );

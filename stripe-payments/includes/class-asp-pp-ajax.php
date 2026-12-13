@@ -285,6 +285,8 @@ class ASP_PP_Ajax {
 		$post_billing_details = isset( $_POST['billing_details'] ) ? sanitize_text_field( stripslashes ( $_POST['billing_details'] ) ) : '';
 		$post_shipping_details = isset( $_POST['shipping_details'] ) ? sanitize_text_field( stripslashes ( $_POST['shipping_details'] ) ) : '';
 		$post_customer_details = isset( $_POST['customer_details'] ) ? sanitize_text_field( stripslashes ( $_POST['customer_details'] ) ) : '';
+		//The signed tax of the [asp_product tax="..."] shortcode.
+		$tax_token = isset( $_POST['btn_uniq_id'] ) && is_string( $_POST['btn_uniq_id'] ) ? sanitize_text_field( stripslashes( $_POST['btn_uniq_id'] ) ) : '';
 
 		//Check create_pi nonce
 		if ( ! wp_verify_nonce( $nonce, 'asp_pp_ajax_create_pi_nonce' ) ) {
@@ -356,6 +358,7 @@ class ASP_PP_Ajax {
 
 		// >>>> Start of pre API submission validation.
 		$item_for_validation = new ASP_Product_Item( $product_id );
+		$item_for_validation->apply_tax_override_token( $tax_token );
 
 		//The order quantity: the product's quantity when the buyer can't change it, otherwise a whole number of 1 or more.
 		$order_quantity = $item_for_validation->get_order_quantity( $quantity );
@@ -395,6 +398,7 @@ class ASP_PP_Ajax {
 		// <<<< End of pre API submission validation.
 
 		$item = new ASP_Product_Item( $product_id );
+		$item->apply_tax_override_token( $tax_token );
 
 		if ( $item->get_last_error() ) {
 			$out['err'] = __( 'Error occurred:', 'stripe-payments' ) . ' ' . $item->get_last_error();

@@ -1058,6 +1058,12 @@ function handlePayment() {
 		}
 		reqStr += '&token=' + vars.data.visitor_token;
 
+		// The signed tax of the [asp_product tax="..."] shortcode, so the amount check uses the same tax as the popup.
+		var btnUniqIdInput = document.getElementById('btn-uniq-id');
+		if (btnUniqIdInput && btnUniqIdInput.value) {
+			reqStr += '&btn_uniq_id=' + encodeURIComponent(btnUniqIdInput.value);
+		}
+
 		if (vars.data.coupon) {
 			reqStr += '&coupon=' + asp_sanitizeCouponCode(vars.data.coupon.code);
 		}

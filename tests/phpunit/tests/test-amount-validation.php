@@ -323,6 +323,59 @@ class Test_Amount_Validation extends WP_UnitTestCase {
 		$this->assertTrue( $valid, $error );
 	}
 
+	/**
+	 * The tax of the [asp_product tax="20"] shortcode comes with the request as a signed token (fixed after 2.1.9).
+	 */
+	private function validate_with_tax_token( $product_id, $token, $amount, $custom_inputs = array() ) {
+		$item = new ASP_Product_Item( $product_id );
+		$item->apply_tax_override_token( $token );
+		return $item->validate_total_amount( $amount, '', ASP_Test_Factory::custom_inputs( $custom_inputs ) );
+	}
+
+	public function test_the_shortcode_tax_is_used_for_the_amount() {
+		$product_id = ASP_Test_Factory::create_product( '10', array( 'asp_product_tax' => '10' ) );
+		$item       = new ASP_Product_Item( $product_id );
+		$token      = $item->get_tax_override_token( '20' );
+
+		$this->assertTrue( $this->validate_with_tax_token( $product_id, $token, '1200' ) );
+		$this->assertFalse( $this->validate_with_tax_token( $product_id, $token, '1100' ), 'The product\'s tax was accepted with the shortcode\'s tax.' );
+		$this->assertTrue( $this->validate_with_tax_token( $product_id, $item->get_tax_override_token( '0' ), '1000' ), 'The shortcode can turn the tax off.' );
+	}
+
+	public function test_an_invalid_shortcode_tax_is_ignored() {
+		$product_id = ASP_Test_Factory::create_product( '10', array( 'asp_product_tax' => '10' ) );
+		$item       = new ASP_Product_Item( $product_id );
+		$signature  = substr( $item->get_tax_override_token( '20' ), 3 );
+
+		foreach ( array( '', null, false, array( '0' ), '0', '0_', '0_' . $signature ) as $token ) {
+			$this->assertFalse( $this->validate_with_tax_token( $product_id, $token, '1000' ), 'No tax was accepted with: ' . wp_json_encode( $token ) );
+			$this->assertTrue( $this->validate_with_tax_token( $product_id, $token, '1100' ), 'The product\'s tax was rejected with: ' . wp_json_encode( $token ) );
+		}
+	}
+
+	/**
+	 * The popup uses the shortcode's tax until the buyer's country has its own tax.
+	 */
+	public function test_the_tax_by_country_replaces_the_shortcode_tax() {
+		$product_id = ASP_Test_Factory::create_product(
+			'10',
+			array(
+				'asp_product_collect_billing_addr' => '1',
+				'asp_product_tax_variations_type'  => 'b',
+				'asp_product_tax_variations'       => array(
+					array( 'type' => '0', 'loc' => 'US', 'amount' => '10' ),
+				),
+			)
+		);
+		$item       = new ASP_Product_Item( $product_id );
+		$token      = $item->get_tax_override_token( '20' );
+		$us_buyer   = array( 'billing_details' => ASP_Test_Factory::address_details( 'US', 'TX', 'Austin' ) );
+		$de_buyer   = array( 'billing_details' => ASP_Test_Factory::address_details( 'DE', '', 'Berlin' ) );
+
+		$this->assertTrue( $this->validate_with_tax_token( $product_id, $token, '1100', $us_buyer ) );
+		$this->assertTrue( $this->validate_with_tax_token( $product_id, $token, '1200', $de_buyer ) );
+	}
+
 	public function test_shipping_by_country() {
 		$product_id = ASP_Test_Factory::create_product(
 			'10',

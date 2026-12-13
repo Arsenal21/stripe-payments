@@ -97,6 +97,11 @@ The main tests run twice: with the Stripe PHP SDK (the default) and with the plu
 - The 3D Secure return completes the order in the buyer's session.
 - The popup uses the tax of `[asp_product tax="20"]` from its URL; a changed tax is ignored.
 
+**Shortcode tax** (once, after the session tests; fixed after 2.1.9), with `[asp_product tax="20"]` for a product with 10% tax
+- The amount with the 20% tax is accepted, and the order and the buyer email have that total, also after 3D Secure.
+- Rejected before the payment: the product's 10% tax, a changed tax, and the 20% tax without the shortcode's signed tax.
+  The payment processing rejects a payment with only the product's tax, and one without tax with a changed tax.
+
 **Captcha** (once, after the two rounds; reCAPTCHA, then hCaptcha)
 - The create PaymentIntent request is rejected without the captcha and after a wrong captcha token; it succeeds after the solved captcha.
 
@@ -132,6 +137,8 @@ The main tests run twice: with the Stripe PHP SDK (the default) and with the plu
 - The variation choice (fixed after 2.1.8): checkbox options and a negative option chosen once are accepted; a repeated option, two options of a
   dropdown or radio group, and options or groups that don't exist are rejected; two groups with the same name each get their own option.
 - Tax by billing country, shipping by country, the surcharge, a JPY amount.
+- The `[asp_product]` shortcode's tax (fixed after 2.1.9): the signed tax is used for the amount, an invalid one is ignored,
+  and the tax for the buyer's country replaces it (like in the popup).
 - The order quantity (fixed after 2.1.5): the product's quantity when the buyer can't change it; otherwise a whole number of 1 or more.
 - The type used for the amount check (fixed after 2.1.5): a product with no saved type is checked as `one_time` when it has a price
   (or the variations make up the price) and as `donation` when the buyer enters the amount; a saved type and subscription products are kept.
@@ -208,6 +215,8 @@ Fixed after 2.1.9:
 - With "Don't Use Cookie" on, the session's transient had no visitor ID, so all visitors shared one session: the checkout result page showed the last
   buyer's order for up to an hour, and the form data of two buyers could mix. The setting is removed, the cookie is only set when a checkout starts,
   and a visitor without it has no session.
+- `[asp_product tax="20"]` only changed the tax shown in the popup. The amount check before the payment and the payment processing used the product's
+  tax, so the payment failed. Both now get the shortcode's tax, signed, from the popup (`btn_uniq_id`).
 
 Fixed after 2.1.8:
 - Security: the payment popup, which anyone can open before paying, had the product's download link (base64, in the `item_url` field and the

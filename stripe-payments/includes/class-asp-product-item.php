@@ -33,11 +33,20 @@ class ASP_Product_Item {
 			$btn_uniq_id = isset( $_GET['btn_uniq_id'] ) ? sanitize_text_field( stripslashes ( $_GET['btn_uniq_id'] ) ) : '';
 			if ( ! empty( $btn_uniq_id ) ) {
                 ASP_Debug_Logger::log( 'Using the btn_uniq_id parameter. Value of btn_uniq_id: ' . $btn_uniq_id, true );
-				$tax_override = $this->get_tax_from_token( $btn_uniq_id );
-				if ( false !== $tax_override ) {
-					$this->overriden_data = array( 'tax' => $tax_override );
-				}
+				$this->apply_tax_override_token( $btn_uniq_id );
 			}
+		}
+	}
+
+	/**
+	 * Uses the tax of a token from get_tax_override_token() instead of the product's tax. An invalid token is ignored.
+	 *
+	 * @param mixed $token The submitted btn_uniq_id.
+	 */
+	public function apply_tax_override_token( $token ) {
+		$tax_override = is_string( $token ) ? $this->get_tax_from_token( $token ) : false;
+		if ( false !== $tax_override ) {
+			$this->overriden_data = array( 'tax' => $tax_override );
 		}
 	}
 
@@ -134,7 +143,9 @@ class ASP_Product_Item {
 	}
 
 	public function set_tax( $tax ) {
-		$this->tax = $tax;
+		//The tax for the buyer's address replaces the shortcode's tax too, like in the popup (tax-variations.js).
+		$this->overriden_data = false;
+		$this->tax            = $tax;
 	}
 
 	public function get_shipping( $in_cents = false ) {
