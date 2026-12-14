@@ -264,6 +264,10 @@ Fixed after 2.1.5 (their tests are normal tests now):
   can be bypassed by changing it on each request. It is kept because sites behind a proxy (a load balancer, Varnish, Cloudflare without the real IP restored)
   only see the proxy's address otherwise, and all their buyers would share one limit. The daily transaction limit and the captcha options still apply.
   The `asp_get_user_ip_address` filter lets a site use another address. Decided in November 2026.
+- **The `[asp_product]` shortcode's tax isn't mandatory.** It is signed, so it can't be changed, but a buyer can open the product's payment popup
+  without it and pay with the product's own tax. That is a normal purchase of the product (its popup URL is public, and the product can have buttons
+  with and without the parameter), so the server can't tell that the shortcode's tax was left out. A tax that every buyer must pay belongs in the
+  product's settings. Decided in December 2026.
 
 ---
 

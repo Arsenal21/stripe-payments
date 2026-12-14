@@ -47,8 +47,8 @@ class ASP_Session {
 		if ( ! headers_sent() ) {
 			$cookiepath    = ! defined( 'COOKIEPATH' ) ? '/' : COOKIEPATH;
 			$cookie_domain = ! defined( 'COOKIE_DOMAIN' ) ? '' : (string) COOKIE_DOMAIN;
-			//HttpOnly: no script needs to read it.
-			setcookie( self::COOKIE_NAME, $this->transient_id, time() + 604800, $cookiepath, $cookie_domain, false, true );
+			//Secure on HTTPS sites. HttpOnly: no script needs to read it.
+			setcookie( self::COOKIE_NAME, $this->transient_id, time() + 604800, $cookiepath, $cookie_domain, is_ssl(), true );
 		}
 	}
 
