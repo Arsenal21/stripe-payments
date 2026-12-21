@@ -5,7 +5,7 @@ Tags: stripe, stripe payments, stripe gateway, payment, payments, button, shortc
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.1.9
+Stable tag: 2.2.0
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -157,7 +157,7 @@ None.
 
 == Changelog ==
 
-= WIP 2.1.10 =
+= 2.2.0 =
 - The plugin's cookie (asp_transient_id) is now only set when a checkout starts (when the payment popup is loaded), not on every page of the site.
 - Removed the "Don't Use Cookie" option. With the option enabled, all visitors shared the same checkout data, so the checkout result page could show another buyer's order. Note for sites that had it enabled: the checkout now sets this cookie, because it is needed to keep each buyer's order separate. You may want to mention it in your cookie policy.
 - The checkout result page now tells the browser and the caches (the host's or a CDN's) not to save the page.
