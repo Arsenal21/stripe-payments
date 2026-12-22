@@ -281,7 +281,10 @@ class ASP_PP_Ajax {
 		$quantity = isset( $_POST['quantity'] ) ? sanitize_text_field( stripslashes ( $_POST['quantity'] ) ) : '';
 		$nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( stripslashes ( $_POST['nonce'] ) ) : '';
 		$coupon_code = isset( $_POST['coupon'] ) ? sanitize_text_field( stripslashes ( $_POST['coupon'] ) ) : '';
-		$price_variation = isset( $_POST['pvar'] ) ? sanitize_text_field( stripslashes ( $_POST['pvar'] ) ) : '';
+		// An empty pvar_ids still uses the new format. Only older popups send group names in pvar.
+		$uses_group_ids = isset( $_POST['pvar_ids'] );
+		$variation_field = $uses_group_ids ? 'pvar_ids' : 'pvar';
+		$price_variation = isset( $_POST[ $variation_field ] ) && is_string( $_POST[ $variation_field ] ) ? sanitize_text_field( wp_unslash( $_POST[ $variation_field ] ) ) : '';
 		$post_billing_details = isset( $_POST['billing_details'] ) ? sanitize_text_field( stripslashes ( $_POST['billing_details'] ) ) : '';
 		$post_shipping_details = isset( $_POST['shipping_details'] ) ? sanitize_text_field( stripslashes ( $_POST['shipping_details'] ) ) : '';
 		$post_customer_details = isset( $_POST['customer_details'] ) ? sanitize_text_field( stripslashes ( $_POST['customer_details'] ) ) : '';
@@ -377,6 +380,7 @@ class ASP_PP_Ajax {
 			$custom_inputs = array(
 				'coupon_code' 		=> $coupon_code,
 				'price_variation' 	=> $price_variation,
+				'variation_group_ids' => $uses_group_ids,
 				'billing_details' 	=> json_decode( html_entity_decode( $post_billing_details ) , true),
 				'shipping_details' 	=> json_decode( html_entity_decode( $post_shipping_details ) , true),
 			);
@@ -390,6 +394,14 @@ class ASP_PP_Ajax {
 			//Validation passed.
 
 		} else if ( $type_for_validation === 'donation' ) {
+			// Buyers choose the donation amount, but must still select any required variations shown in the popup.
+			if ( $item_for_validation->get_meta( 'asp_variations_groups' ) && ! $item_for_validation->get_meta( 'asp_sub_plan_id' ) ) {
+				$variations = new ASPVariations( $product_id );
+				if ( false === $variations->resolve_popup_selections( $price_variation, $uses_group_ids ) ) {
+					$out['err'] = __( 'Invalid variation selected.', 'stripe-payments' );
+					wp_send_json( $out );
+				}
+			}
 			//It's a donation product. Don't need to validate the amount since the user can enter any amount to donate.
 			ASP_Debug_Logger::log( "This is a donation type product. API pre-submission amount validation is not required.", true );
 		}

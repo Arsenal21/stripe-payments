@@ -888,13 +888,19 @@ function run_round( $label, $via, $ids, $checkout_url ) {
 	$vprod = load_popup( $ids['variations'] );
 	if ( null !== $vprod ) {
 		//The normal choices still work: Pro with the discount and the gift wrap = $47.
-		$result = create_pi( $ids['variations'], $vprod, 4700, 'USD', '1', array( 'pvar' => 'Plan_1,Extras_0,Extras_1' ) );
+		$result = create_pi( $ids['variations'], $vprod, 4700, 'USD', '1', array( 'pvar_ids' => '0_1,1_0,1_1' ) );
 		if ( check( "{$t} Variations: Pro with two checkbox options is accepted before the payment", ! empty( $result['pi_id'] ), error_of( $result ) ) ) {
 			submit_payment( $ids['variations'], $vprod['payment_form'], $result['pi_id'], array( 'asp_stripeVariations' => array( array( '1' ), array( '0', '1' ) ) ) );
 			$order = order_for_pi( $result['pi_id'] );
 			check( "{$t} Variations: the order for Pro with two checkbox options is paid", 'paid' === post_meta( $order, 'asp_order_status' ) && contains( post_field( $order, 'post_title' ), '$47.00' ), order_summary( $order ) );
 		}
 		delete_site_option_value( 'asp_e2e_emails' );
+
+		$result = create_pi( $ids['variations'], $vprod, 1000, 'USD', '1' );
+		check( "{$t} Missing required selection is rejected before payment", empty( $result['pi_id'] ) && contains( error_of( $result ), 'Invalid variation selected.' ) );
+		$pi_id = add_paid_payment_intent( 1000, 'usd', $ids['variations'] );
+		$response = submit_payment( $ids['variations'], $vprod['payment_form'], $pi_id );
+		check_rejected_payment( "{$t} Missing required selection prevents fulfillment", $pi_id, $response );
 
 		//ASP-014: the negative option repeated to stack its discount ($50 - 8 x $5 = $10).
 		$result = create_pi( $ids['variations'], $vprod, 1000, 'USD', '1', array( 'pvar' => 'Plan_1' . str_repeat( ',Extras_0', 8 ) ) );
