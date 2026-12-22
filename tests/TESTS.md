@@ -45,8 +45,6 @@ Some tests use a browser session (cookies): the checkout result page, the captch
 The main tests run twice: with the Stripe PHP SDK (the default) and with the plugin's own API client ("Don't use Stripe PHP SDK").
 
 **A purchase**
-- The popup identifies groups by ID. PHPUnit covers duplicate group names and optional checkboxes on products missing display-type metadata.
-- Missing required variations are rejected at intent creation and fulfillment. PHPUnit also checks a missing dropdown or radio group independently and an omitted optional checkbox group.
 - The create PaymentIntent request with the correct amount creates the PaymentIntent (amount in cents, currency, product ID) and an incomplete order.
 - The payment completes the same order (paid, title with the quantity and total, the charge ID), counts it in the daily transaction counter,
   sends the buyer and seller emails and redirects to the checkout result page.
@@ -66,6 +64,8 @@ The main tests run twice: with the Stripe PHP SDK (the default) and with the plu
   payment processing: the negative option repeated 8 times, two options of a dropdown group, an option that doesn't exist;
   a negative `asp_amount` with a small payment; the free transaction ID of a 20% coupon with no variation, with Pro, and with Pro and a negative amount
   (the free order is created as incomplete before the check, so the test checks that it isn't paid). A 100% coupon still gives a free order for Pro.
+- A skipped required variation (fixed after 2.2.0): the popup sends the choices by group ID (`pvar_ids`); a payment with no variation choice at all
+  (the dropdown group is required) is rejected before the payment and by the payment processing.
 - The security report of December 2026 about the popup (fixed after 2.1.8): the payment popup doesn't contain the product's download link
   or the variations' links, and the popup of a draft product returns 404 without the link.
 - The security report of December 2026 (fixed after 2.1.7, stored XSS): a payment form with its own download link (`asp_item_url`: a `javascript:` link
@@ -138,6 +138,8 @@ The main tests run twice: with the Stripe PHP SDK (the default) and with the plu
 - Price variations (also a group name with `_`, and variations that make up the whole price).
 - The variation choice (fixed after 2.1.8): checkbox options and a negative option chosen once are accepted; a repeated option, two options of a
   dropdown or radio group, and options or groups that don't exist are rejected; two groups with the same name each get their own option.
+- A skipped required variation (fixed after 2.2.0): a dropdown or radio group with no choice is rejected; a checkbox group can be left empty;
+  choices sent by group ID work for groups with the same name; a group with no saved display type is an optional checkbox group (as in the popup).
 - Tax by billing country, shipping by country, the surcharge, a JPY amount.
 - The `[asp_product]` shortcode's tax (fixed after 2.1.9): the signed tax is used for the amount, an invalid one is ignored,
   and the tax for the buyer's country replaces it (like in the popup).
