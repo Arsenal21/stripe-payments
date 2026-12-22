@@ -451,35 +451,32 @@ class ASP_Process_IPN_NG {
 
 		$item_price = $item->get_price();
 
-		//Variatoions
+		// Variations
 		$variations = array();
 		$posted_variations = $this->get_post_var( 'asp_stripeVariations', FILTER_DEFAULT, FILTER_REQUIRE_ARRAY );
-		if ( $posted_variations ) {
-			// we got variations posted. Let's get variations from product
-			$v = new ASPVariations( $prod_id );
-			if ( ! empty( $v->variations ) ) {
-				//there are variations configured for the product
-				ASP_Debug_Logger::log( 'Processing variations.' );
-				$selections = array();
-				foreach ( $posted_variations as $grp_id => $var_id ) {
-					if ( is_array( $var_id ) ) {
-						foreach ( $var_id as $p_var ) {
-							$selections[] = array( $grp_id, $p_var );
-						}
-					} else {
-						$selections[] = array( $grp_id, $var_id );
+		$v = new ASPVariations( $prod_id );
+		// The popup hides product variations for subscription plans.
+		if ( ! empty( $v->variations ) && ! get_post_meta( $prod_id, 'asp_sub_plan_id', true ) ) {
+			ASP_Debug_Logger::log( 'Processing variations.' );
+			$selections = array();
+			foreach ( (array) $posted_variations as $grp_id => $var_id ) {
+				if ( is_array( $var_id ) ) {
+					foreach ( $var_id as $p_var ) {
+						$selections[] = array( $grp_id, $p_var );
 					}
+				} else {
+					$selections[] = array( $grp_id, $var_id );
 				}
-				//Each option once, one option at most in a dropdown or radio group (the same check as before the PaymentIntent).
-				$resolved_variations = $v->resolve_selections( $selections );
-				if ( false === $resolved_variations ) {
-					$this->ipn_completed( __( 'Invalid variation selected.', 'stripe-payments' ) );
-				}
-				foreach ( $resolved_variations as $var ) {
-					$item->add_item( $var['name'], $var['price'] );
-					$variations[]  = array( $var['group_name'] . ' - ' . $var['name'], $var['price'] );
-					$var_applied[] = $var;
-				}
+			}
+			// Recheck the final form before fulfillment, even when it contains no variation fields.
+			$resolved_variations = $v->resolve_selections( $selections );
+			if ( false === $resolved_variations ) {
+				$this->ipn_completed( __( 'Invalid variation selected.', 'stripe-payments' ) );
+			}
+			foreach ( $resolved_variations as $var ) {
+				$item->add_item( $var['name'], $var['price'] );
+				$variations[]  = array( $var['group_name'] . ' - ' . $var['name'], $var['price'] );
+				$var_applied[] = $var;
 			}
 		}
 

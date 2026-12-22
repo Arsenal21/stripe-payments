@@ -45,6 +45,8 @@ Some tests use a browser session (cookies): the checkout result page, the captch
 The main tests run twice: with the Stripe PHP SDK (the default) and with the plugin's own API client ("Don't use Stripe PHP SDK").
 
 **A purchase**
+- The popup identifies groups by ID. PHPUnit covers duplicate group names and optional checkboxes on products missing display-type metadata.
+- Missing required variations are rejected at intent creation and fulfillment. PHPUnit also checks a missing dropdown or radio group independently and an omitted optional checkbox group.
 - The create PaymentIntent request with the correct amount creates the PaymentIntent (amount in cents, currency, product ID) and an incomplete order.
 - The payment completes the same order (paid, title with the quantity and total, the charge ID), counts it in the daily transaction counter,
   sends the buyer and seller emails and redirects to the checkout result page.

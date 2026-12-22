@@ -157,6 +157,9 @@ None.
 
 == Changelog ==
 
+= WIP 2.2.1 =
+- Fixed a checkout issue that allowed buyers to pay less by skipping a required product variation. Checkout now requires a selection in every dropdown and radio group. Checkbox groups remain optional.
+
 = 2.2.0 =
 - The plugin's cookie (asp_transient_id) is now only set when a checkout starts (when the payment popup is loaded), not on every page of the site.
 - Removed the "Don't Use Cookie" option. With the option enabled, all visitors shared the same checkout data, so the checkout result page could show another buyer's order. Note for sites that had it enabled: the checkout now sets this cookie, because it is needed to keep each buyer's order separate. You may want to mention it in your cookie policy.

@@ -37,14 +37,15 @@ class ASPVariations {
 	 */
 	public function is_multi_choice_group( $grp_id ) {
 		$grp = $this->get_group( $grp_id );
-		return ! empty( $grp ) && '2' === (string) $grp['type'];
+		// get_group() returns false for a missing group and uses '2' for checkboxes, which allow multiple selections.
+		return ! empty( $grp ) && '2' === $grp['type'];
 	}
 
 	/**
 	 * Checks the variation options that the buyer chose and returns them (as get_variation() returns them).
 	 *
 	 * The choice comes from the browser, so it is only accepted when it could come from the payment popup:
-	 * each option exists, each option is chosen once, and a dropdown or radio group has one option at most.
+	 * each option exists, each option is chosen once, and a dropdown or radio group has exactly one option.
 	 *
 	 * @param array $selections List of array( group ID, option ID ).
 	 *
@@ -78,11 +79,48 @@ class ASPVariations {
 			$chosen_groups[ $grp_id ] = true;
 			$resolved[ $key ]         = $var;
 		}
+		// A required group can be missing entirely from the submitted choices.
+		foreach ( $this->variations as $grp_id => $group ) {
+			if ( ! isset( $chosen_groups[ $grp_id ] ) && ! $this->is_multi_choice_group( $grp_id ) ) {
+				return false;
+			}
+		}
 		return array_values( $resolved );
 	}
 
 	/**
-	 * The group ID for a group name that the payment popup sent ("<group name>_<option>" in the create PaymentIntent request).
+	 * Resolve the variation choices submitted before PaymentIntent creation.
+	 *
+	 * @param string $input Comma-separated group_option pairs, or an empty string for no choices.
+	 * @param bool   $uses_group_ids True for pvar_ids (group IDs), false for legacy pvar (group names).
+	 * @return array|false Validated options, possibly empty, or false for invalid or missing required choices.
+	 */
+	public function resolve_popup_selections( $input, $uses_group_ids = false ) {
+		if ( ! is_string( $input ) ) {
+			return false;
+		}
+		$selections = array();
+		foreach ( '' === $input ? array() : explode( ',', $input ) as $choice ) {
+			// Group names may contain underscores.
+			$separator = strrpos( $choice, '_' );
+			if ( false === $separator ) {
+				return false;
+			}
+			$option = substr( $choice, $separator + 1 );
+			$group  = substr( $choice, 0, $separator );
+			if ( ! $uses_group_ids ) {
+				$group = $this->find_group_id( $group, $option, $selections );
+			}
+			if ( false === $group ) {
+				return false;
+			}
+			$selections[] = array( $group, $option );
+		}
+		return $this->resolve_selections( $selections );
+	}
+
+	/**
+	 * The group ID for a group name that a legacy payment popup sent ("<group name>_<option>" in the create PaymentIntent request).
 	 * When two groups have the same name, the first one that the option can still be added to is used.
 	 *
 	 * @return int|false
@@ -139,10 +177,13 @@ class ASPVariations {
 			return false;
 		}
 
+		// Only the strings '0' and '1' render as dropdowns and radios. Missing metadata defaults
+		// to integer 0, which the popup historically rendered as optional checkboxes.
+		$type = isset( $this->variations[ $grp_id ]['opts']['type'] ) ? $this->variations[ $grp_id ]['opts']['type'] : $this->variations[ $grp_id ]['opts'];
 		$grp = array(
 			'id'         => $grp_id,
 			'group_name' => $this->groups[ $grp_id ],
-			'type'       => isset( $this->variations[ $grp_id ]['opts']['type'] ) ? $this->variations[ $grp_id ]['opts']['type'] : $this->variations[ $grp_id ]['opts'],
+			'type'       => in_array( $type, array( '0', '1' ), true ) ? $type : '2',
 			'opts'       => isset( $this->variations[ $grp_id ]['opts'] ) ? $this->variations[ $grp_id ]['opts'] : array(),
 		);
 

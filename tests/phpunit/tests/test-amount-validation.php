@@ -191,7 +191,7 @@ class Test_Amount_Validation extends WP_UnitTestCase {
 			)
 		);
 
-		//The popup sends "<group name>_<option index>"; a group name can contain "_".
+		// Legacy popups send "<group name>_<option index>"; a group name can contain "_".
 		list( $valid, $error ) = $this->validate( $product_id, '1750', '', array( 'price_variation' => 'Size_1,Gift_Wrap_1' ) );
 		$this->assertTrue( $valid, $error );
 
@@ -250,6 +250,30 @@ class Test_Amount_Validation extends WP_UnitTestCase {
 	/**
 	 * The security report of December 2026 (fixed after 2.1.8, ASP-014): a negative option repeated to stack its discount.
 	 */
+	public function test_each_required_group_needs_a_selection_even_when_its_option_is_free() {
+		$id = $this->variations_product();
+		update_post_meta( $id, 'asp_variations_groups', array( 'Plan', 'Extras', 'Delivery' ) );
+		update_post_meta( $id, 'asp_variations_names', array( array( 'Basic' ), array( 'Gift wrap' ), array( 'Standard' ) ) );
+		update_post_meta( $id, 'asp_variations_opts', array( '0', '2', '1' ) );
+		update_post_meta( $id, 'asp_variations_prices', array( array( '10' ), array( '2' ), array( '0' ) ) );
+
+		foreach ( array( '', 'Plan_0', 'Delivery_0' ) as $partial ) {
+			list( $valid, $error ) = $this->validate( $id, '1000', '', array( 'price_variation' => $partial ) );
+			$this->assertFalse( $valid );
+			$this->assertSame( 'Invalid variation selected.', $error );
+		}
+		list( $valid, $error ) = $this->validate( $id, '1000', '', array( 'price_variation' => 'Plan_0,Delivery_0' ) );
+		$this->assertTrue( $valid, $error );
+	}
+
+	public function test_checkbox_only_product_accepts_no_selections() {
+		$id = $this->variations_product();
+		update_post_meta( $id, 'asp_variations_opts', array( '2', '2' ) );
+		update_post_meta( $id, 'asp_product_shipping', '5' );
+		list( $valid, $error ) = $this->validate( $id, '500' );
+		$this->assertTrue( $valid, $error );
+	}
+
 	public function test_a_repeated_variation_option_is_rejected() {
 		$product_id = $this->variations_product();
 
@@ -283,7 +307,7 @@ class Test_Amount_Validation extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Two dropdown groups with the same name: the popup sends "Color_0,Color_1" (one option of each group).
+	 * Legacy popups can send "Color_1,Color_1" for two groups with the same name.
 	 */
 	public function test_two_groups_with_the_same_name_still_work() {
 		$product_id = ASP_Test_Factory::create_product(
@@ -297,6 +321,27 @@ class Test_Amount_Validation extends WP_UnitTestCase {
 
 		list( $valid, $error ) = $this->validate( $product_id, '1400', '', array( 'price_variation' => 'Color_1,Color_1' ) );
 		$this->assertTrue( $valid, $error );
+	}
+
+	public function test_group_ids_distinguish_optional_and_required_groups_with_the_same_name() {
+		$id = $this->variations_product();
+		update_post_meta( $id, 'asp_variations_groups', array( 'Size', 'Size' ) );
+		update_post_meta( $id, 'asp_variations_opts', array( '2', '0' ) );
+		$inputs = array( 'variation_group_ids' => true, 'price_variation' => '1_1' );
+		list( $valid, $error ) = $this->validate( $id, '200', '', $inputs );
+		$this->assertTrue( $valid, $error );
+		$inputs['price_variation'] = '0_1';
+		list( $valid ) = $this->validate( $id, '5000', '', $inputs );
+		$this->assertFalse( $valid );
+	}
+
+	public function test_missing_display_type_keeps_checkboxes_optional() {
+		$id = $this->variations_product();
+		delete_post_meta( $id, 'asp_variations_opts' );
+		$variations = new ASPVariations( $id );
+		$this->assertSame( '2', $variations->get_group( 0 )['type'] );
+		$this->assertSame( array(), $variations->resolve_popup_selections( '', true ) );
+		$this->assertCount( 2, $variations->resolve_popup_selections( '0_0,0_1', true ) );
 	}
 
 	public function test_tax_by_billing_country() {

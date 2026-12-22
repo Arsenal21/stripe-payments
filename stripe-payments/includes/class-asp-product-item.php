@@ -793,35 +793,14 @@ class ASP_Product_Item {
 		$this->set_quantity( $quantity );
 
 		$price_variation = isset( $custom_inputs['price_variation'] ) ? $custom_inputs['price_variation'] : '';
-		if ( is_string( $price_variation ) && '' !== $price_variation ) {
-			$variations_prices = $this->get_meta('asp_variations_prices');
-
-			$construct_final_price = ! empty( $this->get_meta('asp_product_hide_amount_input') );
-
-			$pvars = explode(',', $price_variation ); // Hold data like this: ['<group_name>_<applied_option>', ....]
-
-			// Find the group and option of each "<group name>_<option>" (the group name can contain "_", so the last one is the separator),
-			// then check them: each option once, one option at most in a dropdown or radio group.
+		// Validate an empty selection too, so omitting a required group cannot reduce the expected total.
+		if ( '' !== $price_variation || ( $this->get_meta( 'asp_variations_groups' ) && ! $this->get_meta( 'asp_sub_plan_id' ) ) ) {
+			$variations_prices = $this->get_meta( 'asp_variations_prices' );
+			$construct_final_price = ! empty( $this->get_meta( 'asp_product_hide_amount_input' ) );
 			$variations = new ASPVariations( $this->post_id );
-			$selections = array();
-			foreach ($pvars as $pvar_str) {
-				$last_separator_index = strrpos( $pvar_str, '_' );
-				if ( false === $last_separator_index ) {
-					$this->last_error = __( 'Invalid variation selected.', 'stripe-payments' );
-					return false;
-				}
-				$option_group   = substr( $pvar_str, 0, $last_separator_index ); // Group name.
-				$applied_option = substr( $pvar_str, $last_separator_index + 1 ); // Option.
-				$group_id       = $variations->find_group_id( $option_group, $applied_option, $selections );
-				if ( false === $group_id ) {
-					$this->last_error = __( 'Invalid variation selected.', 'stripe-payments' );
-					return false;
-				}
-				$selections[] = array( $group_id, $applied_option );
-			}
-			$applied_variations = $variations->resolve_selections( $selections );
+			$applied_variations = $variations->resolve_popup_selections( $price_variation, ! empty( $custom_inputs['variation_group_ids'] ) );
 			if ( false === $applied_variations ) {
-				ASP_Debug_Logger::log( 'Pre-API Submission validation: invalid variations submitted: ' . $price_variation, false );
+				ASP_Debug_Logger::log( 'Pre-API Submission validation: invalid variations submitted.', false );
 				$this->last_error = __( 'Invalid variation selected.', 'stripe-payments' );
 				return false;
 			}
