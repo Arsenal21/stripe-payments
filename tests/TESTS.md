@@ -291,3 +291,21 @@ Manual
 
 Later
 - The add-ons (for example the Subscriptions add-on and its webhooks), tested with the core plugin installed.
+
+## Stock allocation before fulfillment
+
+- PHPUnit test-stock.php checks durable deductions without order posts, shortages without inventory changes, held payments after restocking, last-unit allocation, and interrupted fulfillment.
+- Paid and free orders use the same transaction-backed allocation in the current checkout. Shortages and interrupted fulfillment create a private Stock review order even when ordinary order creation is disabled.
+- Completion hooks, download handling, coupon redemption and success emails run only after successful allocation. Refunds and interrupted deliveries require merchant reconciliation.
+- Inventory and the decision record require InnoDB options/postmeta tables. Unsupported storage engines or database failures stop fulfillment for review.
+- The legacy HTTP checkout is disabled by process_ipn.php::init(); the earlier experimental pre-charge reservations were removed.
+- Live Stripe, simultaneous independent database connections, database fault injection, and interrupted delivery hooks still need integration verification.
+
+- Stock review orders retain variation IDs/names/prices, billing and shipping addresses, and custom fields in their private order details. Download URLs are removed. Repeated holds preserve recorded details and do not resend the administrator notice.
+
+- Merchant stock-review acceptance uses two confirmations. An initial attempt deducts the full quantity or asks for a shortage override. The explicit override rechecks stock and leaves it unchanged only if still insufficient.
+- If stock control is disabled before acceptance, fulfillment skips both stock deduction and the shortage confirmation; interrupted attempts still require manual reconciliation.
+- Regression coverage includes repeated acceptance, restocking before the override, and blocking interrupted fulfillment from being repeated. Live admin AJAX, payment verification and email delivery need integration testing.
+
+
+- Accept and fulfill verifies the current Stripe payment and charge before inventory or delivery. Full and partial refunds and failed verification block acceptance. Free orders use their saved record. Live Stripe integration remains to be verified.

@@ -257,9 +257,14 @@ class ASP_Self_Hooks_Handler {
 		if ( $pdf_stamper_enabled && ! empty( $item_url ) && strpos( strtolower( basename( $item_url ) ), '.pdf' ) !== false ) {
 			$ipn = ASP_Process_IPN_NG::get_instance();
 
-			$billing_addr = $ipn->p_data->get_billing_details();
+			// Admin fulfillment runs without a checkout payment object. Use the saved address.
+			if ( isset( $ipn->p_data ) ) {
+				$billing_addr = $ipn->p_data->get_billing_details();
 
-			$b_addr = $billing_addr->line1 . ', ' . $billing_addr->city . ', ' . ( isset( $billing_addr->state ) ? $billing_addr->state . ', ' : '' ) . $billing_addr->postal_code . ', ' . $billing_addr->country;
+				$b_addr = $billing_addr->line1 . ', ' . $billing_addr->city . ', ' . ( isset( $billing_addr->state ) ? $billing_addr->state . ', ' : '' ) . $billing_addr->postal_code . ', ' . $billing_addr->country;
+			} else {
+				$b_addr = isset( $data['billing_address'] ) ? str_replace( "\n", ', ', trim( $data['billing_address'] ) ) : '';
+			}
 
 			$additional_params = array(
 				'product_name'   => $data['item_name'],

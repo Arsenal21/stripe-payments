@@ -101,6 +101,10 @@ class AcceptStripePayments_Admin {
 						array(
 							'str' => array(
 								// translators: %s is order ID
+								'confirmAccept' => __( 'This will mark order #%s as paid, deduct its stock quantity if stock control is enabled, and send order confirmation emails. First verify in the Stripe Dashboard that the payment is eligible for fulfillment and has not been refunded. Continue?', 'stripe-payments' ),
+								// translators: %s is order ID
+								'fulfillmentSuccess' => __( 'Order #%s has been fulfilled successfully and marked as paid.', 'stripe-payments' ),
+								'confirmWithoutStock' => __( 'Stock is still insufficient. Fulfill this order without deducting any stock and send order confirmation emails?', 'stripe-payments' ),
 								'confirmCapture' => __( 'Confirm capturing authorized funds for order #%s', 'stripe-payments' ),
 								// translators: %s is order ID
 								'confirmCancel'  => __( 'Confirm cancel authorized funds for order #%s', 'stripe-payments' ),

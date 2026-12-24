@@ -79,6 +79,7 @@ class ASPOrder {
 		if ( wp_doing_ajax() ) {
 			add_action( 'wp_ajax_asp_order_capture_confirm', array( $this, 'order_capture_confirm' ) );
 			add_action( 'wp_ajax_asp_order_capture_cancel', array( $this, 'order_capture_cancel' ) );
+			add_action( 'wp_ajax_asp_order_accept', array( $this, 'order_accept' ) );
 		}
 
 	}
@@ -174,6 +175,14 @@ class ASPOrder {
 				} else {
 					//we have status set
 					switch ( $status ) {
+						case 'stock_review':
+							echo sprintf( $this->order_status_tpl, ' stock_review', self::get_status_str( $status ) );
+							if ( current_user_can( ASP_MANAGEMENT_PERMISSION ) && current_user_can( 'edit_post', $post_id ) ) {
+								echo '<div class="asp-order-actions-cont">';
+								echo sprintf( '<a class="asp-order-action" data-action="accept" href="#" data-order-id="%d" data-nonce="%s">%s</a>', $post_id, esc_attr( wp_create_nonce( 'asp-order-actions-' . $post_id ) ), esc_html__( 'Accept and fulfill', 'stripe-payments' ) );
+								echo '</div>';
+							}
+							break;
 						case 'authorized':
 							echo sprintf( $this->order_status_tpl, ' ' . $status, self::get_status_str( $status ) );
 							$action_nonce = wp_create_nonce( 'asp-order-actions-' . $post_id );
@@ -204,6 +213,166 @@ class ASPOrder {
 					echo '—';
 				}
 				break;
+		}
+	}
+
+	private function protect_stock_review_download( $url, $product_id ) {
+		if ( empty( $url ) ) {
+			return '';
+		}
+		$protected_url = apply_filters( 'asp_stock_review_protect_download_url', $url, $product_id );
+		if ( ! is_string( $protected_url ) || '' === $protected_url || $url === $protected_url ) {
+			throw new RuntimeException( __( 'A protected download link could not be created. Review this order before sending it to the buyer.', 'stripe-payments' ) );
+		}
+		return $protected_url;
+	}
+
+	/**
+	 * Fulfill a stock shortage explicitly accepted by a merchant.
+	 * An interrupted delivery is deliberately kept for manual reconciliation:
+	 * its hooks or email may already have run, so repeating them could deliver twice.
+	 */
+	public function order_accept() {
+		$id = isset( $_POST['order_id'] ) ? absint( $_POST['order_id'] ) : 0;
+		if ( ! current_user_can( ASP_MANAGEMENT_PERMISSION ) || ! current_user_can( 'edit_post', $id ) || 'stripe_order' !== get_post_type( $id ) ) {
+			wp_send_json( array( 'success' => false, 'err_msg' => __( 'You cannot fulfill this order.', 'stripe-payments' ) ) );
+		}
+		check_ajax_referer( 'asp-order-actions-' . $id, 'nonce' );
+		$order = new ASP_Order_Item();
+		$order->set_id( $id );
+		if ( 'stock_review' !== $order->get_status() ) {
+			wp_send_json( array( 'success' => false, 'err_msg' => __( 'This order is no longer awaiting stock review. Refresh the orders page.', 'stripe-payments' ) ) );
+		}
+
+		// Load SDK classes before deserializing the saved charge and verifying the payment.
+		ASP_Utils::load_stripe_lib();
+		$data = get_post_meta( $id, 'order_data', true );
+		$pi = get_post_meta( $id, 'pi_id', true );
+		$stock = null;
+		try {
+			if ( ! is_array( $data ) || empty( $data['product_id'] ) || empty( $data['item_quantity'] ) || ! $pi ) {
+				throw new RuntimeException( __( 'The saved order details are incomplete.', 'stripe-payments' ) );
+			}
+			$item = new ASP_Product_Item( $data['product_id'] );
+			if ( $item->get_last_error() ) {
+				throw new RuntimeException( $item->get_last_error() );
+			}
+
+			// Dashboard refunds are not synchronized locally. Fetch the current payment
+			// before touching inventory or delivery, and stop if Stripe cannot be checked.
+			$charge = isset( $data['charge'] ) ? $data['charge'] : null;
+			if ( 0 !== strpos( $pi, 'free_' ) ) {
+				$asp = AcceptStripePayments::get_instance();
+				do_action( 'asp_ng_product_mode_keys', $data['product_id'] );
+				$key = ! empty( $data['is_live'] ) ? $asp->APISecKey : $asp->APISecKeyTest;
+				$api = ASP_Stripe_API::get_instance();
+				$api->set_api_key( $key );
+				if ( ASP_Utils::use_internal_api() ) {
+					$intent = $api->get( 'payment_intents/' . $pi );
+				} else {
+					\Stripe\Stripe::setApiKey( $key );
+					$intent = \Stripe\PaymentIntent::retrieve( $pi );
+				}
+				$charge = $intent ? $this->get_intent_charge( $intent, $api ) : false;
+				if ( ! $intent || ! isset( $intent->status ) || 'succeeded' !== $intent->status || ! $charge || empty( $charge->paid ) ) {
+					throw new RuntimeException( __( 'Unable to verify a successfully captured payment in Stripe. Fulfillment was stopped.', 'stripe-payments' ) );
+				}
+				// Preserve the latest charge so future local inspections also show the refund.
+				$data['charge'] = $charge;
+				update_post_meta( $id, 'order_data', $data );
+				update_post_meta( $id, 'charge_data', $charge );
+			}
+			if ( ! is_object( $charge ) || ! empty( $charge->failure_code ) || ! empty( $charge->amount_refunded ) || ! empty( $charge->refunded ) ) {
+				throw new RuntimeException( __( 'This payment is failed or refunded, or its record is missing. Fulfillment was stopped.', 'stripe-payments' ) );
+			}
+
+			// Resolve only the recorded choices. Stop if the product has changed enough that
+			// its saved variation IDs no longer identify the purchased options.
+			$variations = new ASPVariations( $data['product_id'] );
+			if ( ! empty( $data['var_applied'] ) ) {
+				foreach ( $data['var_applied'] as &$variation ) {
+					$current = $variations->get_variation( $variation['grp_id'], $variation['id'] );
+					if ( ! $current || $current['name'] !== $variation['name'] || $current['group_name'] !== $variation['group_name'] ) {
+						throw new RuntimeException( __( 'The purchased variations have changed. Review this order manually.', 'stripe-payments' ) );
+					}
+					$variation['url'] = $current['url'];
+				}
+				unset( $variation );
+			}
+
+			// Older add-on versions use the existing download flow during admin fulfillment.
+			$secure_downloads = AcceptStripePayments::get_instance()->get_setting( 'sd_enable' )
+				&& false !== has_filter( 'asp_stock_review_protect_download_url' );
+
+			$without_stock = isset( $_POST['without_stock'] ) && '1' === (string) $_POST['without_stock'];
+			$stock = new ASP_Stock( $pi );
+			$decision = $stock->claim( $data['product_id'], (int) $data['item_quantity'], true, $without_stock );
+			if ( 'insufficient' === $decision ) {
+				$stock->unlock();
+				wp_send_json( array( 'success' => false, 'confirm_without_stock' => true ) );
+			}
+			if ( 'completed' === $decision ) {
+				$stock->unlock();
+				wp_send_json( array( 'success' => true, 'order_status' => sprintf( $this->order_status_tpl, ' paid', self::get_status_str( 'paid' ) ) ) );
+			}
+			if ( 'interrupted' === $decision ) {
+				throw new RuntimeException( __( 'This order has an interrupted fulfillment attempt. Stock or delivery may already have been processed. Reconcile it manually before sending another confirmation.', 'stripe-payments' ) );
+			}
+			if ( ! in_array( $decision, array( 'ready', 'ready_without_stock', 'ready_stock_disabled' ), true ) ) {
+				throw new RuntimeException( __( 'The order could not be allocated safely. It may be processing in another request. Please refresh and review it.', 'stripe-payments' ) );
+			}
+
+			$stock->watch_fulfillment( $data );
+			if ( 'ready_stock_disabled' === $decision ) {
+				$note = __( 'Merchant accepted this order for fulfillment with stock control disabled. No stock was deducted.', 'stripe-payments' );
+			} elseif ( 'ready_without_stock' === $decision ) {
+				$note = __( 'Merchant accepted and fulfilled this order despite insufficient stock. No stock was deducted.', 'stripe-payments' );
+			} else {
+				$note = __( 'Merchant accepted this order for fulfillment and deducted its stock quantity.', 'stripe-payments' );
+			}
+			// Record the override and actor before any external fulfillment action.
+			$order->change_status( 'stock_review', $note . ' ' . sprintf( __( 'Merchant User ID: %d', 'stripe-payments' ), get_current_user_id() ) );
+			$data['order_post_id'] = $id;
+			$data['stock_items'] = (int) get_post_meta( $data['product_id'], 'asp_product_stock_items', true );
+			$data['item_url'] = $secure_downloads ? $item->get_meta( 'asp_product_upload' ) : $item->get_download_url();
+			if ( ! empty( $data['var_applied'] ) ) {
+				foreach ( $data['var_applied'] as &$variation ) {
+					if ( ! $secure_downloads && ! empty( $variation['url'] ) ) {
+						$variation = apply_filters( 'asp_variation_url_process', $variation, $data );
+					}
+				}
+				unset( $variation );
+			}
+			$data = apply_filters( 'asp_ng_payment_completed', $data, $data['product_id'] );
+			if ( $secure_downloads ) {
+				// Protect the final files, including any PDF generated by a completion filter.
+				$data['item_url'] = $this->protect_stock_review_download( $data['item_url'] ?? '', $data['product_id'] );
+				if ( ! empty( $data['var_applied'] ) ) {
+					foreach ( $data['var_applied'] as &$variation ) {
+						$variation['url'] = $this->protect_stock_review_download( $variation['url'] ?? '', $data['product_id'] );
+					}
+					unset( $variation );
+				}
+			}
+			ASP_Process_IPN_NG::redeem_order_coupon( $data );
+			$order->update_legacy( $data, $data['charge'] );
+			update_post_meta( $id, 'order_data', $data );
+			update_post_meta( $id, 'charge_data', $data['charge'] );
+			$order->change_status( 'paid', $note );
+			do_action( 'asp_stripe_payment_completed', $data, $data['charge'] );
+			ASP_Process_IPN_NG::send_buyer_notification_email( $data );
+			ASP_Process_IPN_NG::send_seller_notification_email( $data );
+			if ( ! $stock->complete() ) {
+				throw new RuntimeException( __( 'Fulfillment ran but its completion could not be recorded. Review this order before trying again.', 'stripe-payments' ) );
+			}
+			ASP_Debug_Logger::log( 'Merchant fulfillment completed for order ' . $id . ', transaction ' . $pi );
+			wp_send_json( array( 'success' => true, 'order_status' => sprintf( $this->order_status_tpl, ' paid', self::get_status_str( 'paid' ) ) ) );
+		} catch ( Throwable $e ) {
+			if ( $stock ) {
+				$stock->finish_request();
+			}
+			ASP_Debug_Logger::log( 'Merchant fulfillment failed for order ' . $id . ': ' . $e->getMessage(), false );
+			wp_send_json( array( 'success' => false, 'err_msg' => wp_strip_all_tags( $e->getMessage() ) ) );
 		}
 	}
 
@@ -441,6 +610,7 @@ class ASPOrder {
 		$status_str = array(
 			'incomplete' => __( 'Incomplete', 'stripe-payments' ),
 			'processing' => __( 'Processing', 'stripe-payments' ),
+			'stock_review' => __( 'Stock review', 'stripe-payments' ),
 			'paid'       => __( 'Paid', 'stripe-payments' ),
 			'authorized' => __( 'Authorized', 'stripe-payments' ),
 			'canceled'   => __( 'Canceled', 'stripe-payments' ),
