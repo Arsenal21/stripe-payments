@@ -29,6 +29,12 @@ th.column-title {
     background-color: #d9edf7;
 }
 
+/* Review needs attention in both the order list badge and the event history. */
+.asp-order-status.stock_review, .os-stock_review {
+    background-color: #fff3cd;
+    color: #664d03;
+}
+
 .asp-order-status.canceled, .os-canceled {
     background-color: #e4d4b6;
 }

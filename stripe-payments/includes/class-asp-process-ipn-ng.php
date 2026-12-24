@@ -272,9 +272,12 @@ class ASP_Process_IPN_NG {
 		$pi = $this->get_post_var( 'asp_payment_intent' );
 		$pi = sanitize_text_field( stripslashes( $pi ) );
 
+		// Honor an existing stock decision even if the merchant has since disabled stock control.
+		$stock_controlled = get_post_meta( $prod_id, 'asp_product_enable_stock', true ) || ASP_Stock::has_decision( $pi );
 		$completed_order = get_posts(
 			array(
 				'post_type'  => 'stripe_order',
+				'post_status' => 'publish',
 				'meta_key'   => 'pi_id',
 				'meta_value' => $pi,
 			)
@@ -282,7 +285,9 @@ class ASP_Process_IPN_NG {
 
 		wp_reset_postdata();
 
-		if ( ! empty( $completed_order ) ) {
+		// Published orders predating stock tracking retain their existing duplicate-notification behavior.
+		// Tracked orders must consult their decision because publication can precede delivery completion.
+		if ( ! empty( $completed_order ) && ! ASP_Stock::has_decision( $pi ) ) {
 			//already processed - let's redirect to results page
 			$this->ipn_completed();
 			exit;
@@ -340,11 +345,12 @@ class ASP_Process_IPN_NG {
 		$this->p_data = $p_data;
 		//End retrieval of payment data
 
-		//Mechanism to lock the txn that is being processed.
+		// The existing duplicate check remains for products without stock tracking.
+		// Stock-controlled payments use ASP_Stock's database lock and persistent decision below.
 		$txn_being_processed = get_option( 'asp_ng_ipn_txn_being_processed' );
 		$notification_txn_id = $p_data->get_trans_id();
 		ASP_Debug_Logger::log( 'The transaction ID of this notification is: ' . $notification_txn_id );
-		if ( ! empty( $txn_being_processed ) && $txn_being_processed === $notification_txn_id ) {
+		if ( ! $stock_controlled && ! empty( $txn_being_processed ) && $txn_being_processed === $notification_txn_id ) {
 			//No need to process this transaction as it is already being processed.
 			ASP_Debug_Logger::log( 'This transaction (' . $notification_txn_id . ') is already being procesed. This is likely a duplicate notification. Nothing to do.' );
 			return true;
@@ -619,10 +625,8 @@ class ASP_Process_IPN_NG {
 			$data['customer_last_name'] = isset($customer_metadata['Last Name']) ? sanitize_text_field($customer_metadata['Last Name']) : '';
 		}
 
-		$item_url = $item->get_download_url();
-
-		$data['item_url'] = $item_url;
-
+		// Capture the validated choices and customer details before the stock gate.
+		// Merchants need this snapshot for held orders, without running download or completion hooks.
 		$data['billing_address'] = $p_data->get_billing_addr_str();
 
 		$data['shipping_address'] = $p_data->get_shipping_addr_str();
@@ -635,15 +639,6 @@ class ASP_Process_IPN_NG {
 			$data['logged_in_user_name'] = isset($logged_in_user_info['username']) ? $logged_in_user_info['username'] : '';
 			ASP_Debug_Logger::log( 'Logged-in user\'s Username: ' . $data['logged_in_user_name'] );
 		}
-
-		$data['additional_items'] = array();
-
-		ASP_Debug_Logger::log( 'Firing asp_ng_payment_completed filter.' );
-
-		$data = apply_filters( 'asp_ng_payment_completed', $data, $prod_id );
-
-		$currency_code = $item->get_currency();
-		$item_price    = $item->get_price( AcceptStripePayments::is_zero_cents( $currency_code ) );
 
 		$custom_fields = array();
 		$cf_name = $this->get_post_var( 'asp_stripeCustomFieldName' );
@@ -668,6 +663,55 @@ class ASP_Process_IPN_NG {
 			$data['custom_fields'] = $custom_fields;
 		}
 
+		$review_custom_fields = $this->sess->get_transient_data( 'custom_fields' );
+		if ( ! empty( $review_custom_fields ) ) {
+			$data['custom_fields'] = $review_custom_fields;
+		}
+		if ( ! empty( $var_applied ) ) {
+			$data['var_applied'] = $var_applied;
+			foreach ( $variations as $variation ) {
+				$data['additional_items'][ $variation[0] ] = $variation[1];
+			}
+		}
+
+		// Allocate only after payment validation, before download filters, coupon redemption,
+		// completion hooks or success emails. Paid and free orders share this gate.
+		$stock = null;
+		if ( $stock_controlled ) {
+			$stock = new ASP_Stock( $pi );
+			$decision = $stock->claim( $prod_id, (int) $item->get_quantity() );
+			if ( 'completed' === $decision ) {
+				update_option( 'asp_ng_ipn_txn_being_processed', '' );
+				$this->ipn_completed();
+			}
+			if ( 'ready' !== $decision ) {
+				$message = __( 'This payment is already being processed. Please wait before trying again.', 'stripe-payments' );
+				// A concurrent callback should leave the active request's order alone.
+				if ( 'busy' !== $decision ) {
+					// Save checkout amounts for later fulfillment, even if the product or coupon changes.
+					$data = $this->add_receipt_details( $data, $item, $p_data, $coupon_valid );
+					$message = ASP_Stock::hold( $pi, $data );
+				}
+				update_option( 'asp_ng_ipn_txn_being_processed', '' );
+				$this->ipn_completed( $message );
+			}
+			$stock->watch_fulfillment( $data );
+			$data['stock_items'] = (int) get_post_meta( $prod_id, 'asp_product_stock_items', true );
+		}
+
+		$item_url = $item->get_download_url();
+
+		$data['item_url'] = $item_url;
+
+		$data['additional_items'] = array();
+
+		ASP_Debug_Logger::log( 'Firing asp_ng_payment_completed filter.' );
+
+		$data = apply_filters( 'asp_ng_payment_completed', $data, $prod_id );
+
+		$currency_code = $item->get_currency();
+		$item_price    = $item->get_price( AcceptStripePayments::is_zero_cents( $currency_code ) );
+
 		if ( ! empty( $var_applied ) ) {
 			//process variations URLs if needed
 			foreach ( $var_applied as $key => $var ) {
@@ -682,66 +726,8 @@ class ASP_Process_IPN_NG {
 			}
 		}
 
-		//check if coupon was used
-		if ( $coupon_valid ) {
-			$coupon = $item->get_coupon();
-		}
-		if ( isset( $coupon ) ) {
-			// Get subtotal amount
-			$subtotal = $item->get_price( false, false ) + $item->get_items_total( false, false );
-			$subtotal = $subtotal < 0 ? 0 : $subtotal;
-
-			// Get total coupon discount amount
-			$coupon_discount_amount = $item->get_coupon_discount_amount();
-
-			if(!empty($item->get_quantity()) && is_numeric($item->get_quantity())){
-				$subtotal = $subtotal * $item->get_quantity();
-
-				if (isset($coupon['discount_type']) && $coupon['discount_type'] ===  'perc' ){ // NOTE: Flat discount doesn't need to multiply with quantity
-					$coupon_discount_amount = $coupon_discount_amount * $item->get_quantity();
-				}
-			}
-
-			// Append subtotal info
-			$data['additional_items'][ __( 'Subtotal', 'stripe-payments' ) ] = $subtotal;
-
-			// Append coupon info
-			$data['coupon']      = $coupon;
-			$data['coupon_code'] = $coupon['code'];
-			$coupon_discount_str = apply_filters( 'asp_ng_coupon_discount_str', floatval( '-' . $coupon_discount_amount ), $coupon );
-			// translators: %s is coupon code
-			$data['additional_items'][ sprintf( __( 'Coupon "%s"', 'stripe-payments' ), $coupon['code'] ) ] = $coupon_discount_str;
-
-			//increase coupon redeem count
-			$curr_redeem_cnt = get_post_meta( $coupon['id'], 'asp_coupon_red_count', true );
-			$curr_redeem_cnt++;
-			update_post_meta( $coupon['id'], 'asp_coupon_red_count', $curr_redeem_cnt );
-		}
-		$tax = $item->get_tax();
-		if ( ! empty( $tax ) ) {
-			$tax_str = apply_filters( 'asp_customize_text_msg', __( 'Tax', 'stripe-payments' ), 'tax_str' );
-			$tax_amt = $item->get_tax_amount( false, true );
-			$data['additional_items'][ ucfirst( $tax_str ) ] = $tax_amt;
-			$data['tax_perc']                                = $item->get_tax();
-			$data['tax']                                     = $tax_amt;
-		}
-		$ship = $item->get_shipping();
-		if ( ! empty( $ship ) ) {
-			$ship_str = apply_filters( 'asp_customize_text_msg', __( 'Shipping', 'stripe-payments' ), 'shipping_str' );
-			$data['additional_items'][ ucfirst( $ship_str ) ] = $item->get_shipping();
-			$data['shipping']                                 = $item->get_shipping();
-		}
-
-		$product_type = $item->get_type();
-		//Check if surcharge is enabled for this product (if one-time or donations type product).
-		if ( in_array($product_type, array('one_time', 'donation')) ){
-			//Surcharge feature is currently supported for one_time and donation products only.
-			$surcharge_amount = $p_data->get_surcharge_data('amount');
-			if ( !empty($surcharge_amount) ){
-				$surcharge_label = $p_data->get_surcharge_data('label');
-				$data['additional_items'][$surcharge_label] = $surcharge_amount;
-			}
-		}
+		$data = $this->add_receipt_details( $data, $item, $p_data, $coupon_valid );
+		self::redeem_order_coupon( $data );
 
 		//custom fields
 		$custom_fields = $this->sess->get_transient_data( 'custom_fields' );
@@ -787,7 +773,7 @@ class ASP_Process_IPN_NG {
 
 		//Save coupon info to metadata if applicable
 		if ( $coupon_valid ) {
-			$metadata['Coupon Code'] = strtoupper( $coupon['code'] );
+			$metadata['Coupon Code'] = strtoupper( $data['coupon_code'] );
 		}
 
 		$update_opts = array();
@@ -853,17 +839,6 @@ class ASP_Process_IPN_NG {
 			update_post_meta( $order_post_id, 'trans_id', $p_trans_id );
 		}
 
-		//stock control
-		if ( get_post_meta( $data['product_id'], 'asp_product_enable_stock', true ) ) {
-			$stock_items = intval( get_post_meta( $data['product_id'], 'asp_product_stock_items', true ) );
-			$stock_items = $stock_items - $data['item_quantity'];
-			if ( $stock_items < 0 ) {
-				$stock_items = 0;
-			}
-			update_post_meta( $data['product_id'], 'asp_product_stock_items', $stock_items );
-			$data['stock_items'] = $stock_items;
-		}
-
 		//Action hook with the checkout post data parameters.
 		ASP_Debug_Logger::log( 'Firing asp_stripe_payment_completed action.' );
 		do_action( 'asp_stripe_payment_completed', $data, $data['charge'] );
@@ -877,14 +852,90 @@ class ASP_Process_IPN_NG {
 		// Send seller notification email
 		self::send_seller_notification_email($data);
 
-		$this->sess->set_transient_data( 'asp_data', $data );
-
+		// Delivery has run. Record completion before showing the buyer a success page.
+		$completion_recorded = ! $stock || $stock->complete();
 		$this->sess->set_transient_data( 'asp_pp_form_data', array() );
-
-		//Clear the txn lock
 		update_option( 'asp_ng_ipn_txn_being_processed', '' );
 
+		if ( ! $completion_recorded ) {
+			$this->ipn_completed( __( 'Your order needs seller review. Please contact the seller for help and do not submit another payment for this order.', 'stripe-payments' ) );
+		}
+
+		$this->sess->set_transient_data( 'asp_data', $data );
+
 		$this->ipn_completed();
+	}
+
+	// Build the same receipt details for immediate checkout and orders awaiting stock review.
+	private function add_receipt_details( $data, $item, $p_data, $coupon_valid ) {
+		//check if coupon was used
+		if ( $coupon_valid ) {
+			$coupon = $item->get_coupon();
+		}
+		if ( isset( $coupon ) ) {
+			// Get subtotal amount
+			$subtotal = $item->get_price( false, false ) + $item->get_items_total( false, false );
+			$subtotal = $subtotal < 0 ? 0 : $subtotal;
+
+			// Get total coupon discount amount
+			$coupon_discount_amount = $item->get_coupon_discount_amount();
+
+			if(!empty($item->get_quantity()) && is_numeric($item->get_quantity())){
+				$subtotal = $subtotal * $item->get_quantity();
+
+				if (isset($coupon['discount_type']) && $coupon['discount_type'] ===  'perc' ){ // NOTE: Flat discount doesn't need to multiply with quantity
+					$coupon_discount_amount = $coupon_discount_amount * $item->get_quantity();
+				}
+			}
+
+			// Append subtotal info
+			$data['additional_items'][ __( 'Subtotal', 'stripe-payments' ) ] = $subtotal;
+
+			// Append coupon info
+			$data['coupon']      = $coupon;
+			$data['coupon_code'] = $coupon['code'];
+			$coupon_discount_str = apply_filters( 'asp_ng_coupon_discount_str', floatval( '-' . $coupon_discount_amount ), $coupon );
+			// translators: %s is coupon code
+			$data['additional_items'][ sprintf( __( 'Coupon "%s"', 'stripe-payments' ), $coupon['code'] ) ] = $coupon_discount_str;
+
+		}
+		$tax = $item->get_tax();
+		if ( ! empty( $tax ) ) {
+			$tax_str = apply_filters( 'asp_customize_text_msg', __( 'Tax', 'stripe-payments' ), 'tax_str' );
+			$tax_amt = $item->get_tax_amount( false, true );
+			$data['additional_items'][ ucfirst( $tax_str ) ] = $tax_amt;
+			$data['tax_perc']                                = $item->get_tax();
+			$data['tax']                                     = $tax_amt;
+		}
+		$ship = $item->get_shipping();
+		if ( ! empty( $ship ) ) {
+			$ship_str = apply_filters( 'asp_customize_text_msg', __( 'Shipping', 'stripe-payments' ), 'shipping_str' );
+			$data['additional_items'][ ucfirst( $ship_str ) ] = $item->get_shipping();
+			$data['shipping']                                 = $item->get_shipping();
+		}
+
+		$product_type = $item->get_type();
+		//Check if surcharge is enabled for this product (if one-time or donations type product).
+		if ( in_array($product_type, array('one_time', 'donation')) ){
+			//Surcharge feature is currently supported for one_time and donation products only.
+			$surcharge_amount = $p_data->get_surcharge_data('amount');
+			if ( !empty($surcharge_amount) ){
+				$surcharge_label = $p_data->get_surcharge_data('label');
+				$data['additional_items'][$surcharge_label] = $surcharge_amount;
+			}
+		}
+
+		return $data;
+	}
+
+	// Both fulfillment paths call this only after they are allowed to deliver the order.
+	public static function redeem_order_coupon( $data ) {
+		if ( empty( $data['coupon']['id'] ) ) {
+			return;
+		}
+		$coupon_id = $data['coupon']['id'];
+		$count = (int) get_post_meta( $coupon_id, 'asp_coupon_red_count', true );
+		update_post_meta( $coupon_id, 'asp_coupon_red_count', $count + 1 );
 	}
 
 	public function payment_data_override( $p_data, $pi ) {
