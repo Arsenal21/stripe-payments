@@ -33,6 +33,31 @@ class ASP_Stock {
 		register_shutdown_function( array( $this, 'finish_request' ) );
 	}
 
+	/** Probe the same database capabilities required for safe stock allocation. */
+	public static function database_supported() {
+		global $wpdb;
+		$previous = $wpdb->suppress_errors();
+		$lock = 'asp_stock_check_' . substr( hash( 'sha256', $wpdb->prefix ), 0, 32 );
+		try {
+			foreach ( array( $wpdb->postmeta, $wpdb->options ) as $table ) {
+				$engine = $wpdb->get_var( $wpdb->prepare(
+					'SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s', $table
+				) );
+				if ( 'INNODB' !== strtoupper( (string) $engine ) ) {
+					return false;
+				}
+			}
+			$acquired = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) );
+			if ( 1 === (int) $acquired ) {
+				$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+			}
+			// A busy probe lock still proves the function is available.
+			return null !== $acquired && ! $wpdb->last_error;
+		} finally {
+			$wpdb->suppress_errors( $previous );
+		}
+	}
+
 	/**
 	 * Check the database directly so an existing decision survives settings changes
 	 * and cannot be hidden by a stale WordPress option cache.

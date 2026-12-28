@@ -125,6 +125,10 @@ class AcceptStripePayments_Admin {
 	}
 
 	function show_admin_notices() {
+		if ( current_user_can( ASP_MANAGEMENT_PERMISSION ) && ! ASP_Stock::database_supported() ) {
+			self::add_admin_notice( 'warning', __( 'Stock-controlled payments require InnoDB tables and database access to GET_LOCK and information_schema. This site does not currently pass those checks. Payments may be charged and held for review. Ask your host to enable these requirements before enabling stock control.', 'stripe-payments' ), false );
+		}
+
 		//check minimum add-ons versions
 		// translators: %s is add-on name
 		$addon_update_str = __( 'Please update <b>%s</b> to latest version.', 'stripe-payments' );

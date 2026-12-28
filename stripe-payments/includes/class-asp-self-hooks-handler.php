@@ -236,8 +236,9 @@ class ASP_Self_Hooks_Handler {
 
 		ASP_Debug_Logger::log( 'Calling eMember_handle_subsc_signup_stand_alone' );
 
-		$emember_id = '';
-		if ( class_exists( 'Emember_Auth' ) ) {
+		// Use the original buyer even when fulfillment runs in the merchant's session.
+		$emember_id = isset( $data['buyer_emember_member_id'] ) ? (int) $data['buyer_emember_member_id'] : '';
+		if ( ! isset( $data['buyer_emember_member_id'] ) && class_exists( 'Emember_Auth' ) ) {
 			//Check if the user is logged in as a member.
 			$emember_auth = Emember_Auth::getInstance();
 			$emember_id   = $emember_auth->getUserInfo( 'member_id' );

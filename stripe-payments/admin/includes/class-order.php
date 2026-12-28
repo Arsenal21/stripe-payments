@@ -300,9 +300,22 @@ class ASPOrder {
 				unset( $variation );
 			}
 
-			// Older add-on versions use the existing download flow during admin fulfillment.
-			$secure_downloads = AcceptStripePayments::get_instance()->get_setting( 'sd_enable' )
-				&& false !== has_filter( 'asp_stock_review_protect_download_url' );
+			// Older held orders have no trustworthy membership snapshot. Require manual review
+			// for membership products rather than assigning the merchant's account.
+			foreach ( array( 'swpm', 'emember' ) as $integration ) {
+				$field = 'buyer_' . $integration . '_member_id';
+				if ( ! isset( $data[ $field ] ) && get_post_meta( $data['product_id'], 'asp_product_' . $integration . '_level', true ) ) {
+					throw new RuntimeException( __( 'This older order has no saved buyer membership identity. Please reconcile its membership manually before fulfillment.', 'stripe-payments' ) );
+				}
+				$data[ $field ] = isset( $data[ $field ] ) ? (int) $data[ $field ] : 0;
+			}
+			// Deactivation leaves sd_enable saved. Require the loaded add-on as well as its setting.
+			$secure_downloads = class_exists( 'ASPSD_main', false )
+				&& (bool) AcceptStripePayments::get_instance()->get_setting( 'sd_enable' );
+			
+			if ( $secure_downloads && ! has_filter( 'asp_stock_review_protect_download_url' ) ) {
+				throw new RuntimeException( __( 'Please update the Secure Downloads add-on before fulfilling this order.', 'stripe-payments' ) );
+			}
 
 			$without_stock = isset( $_POST['without_stock'] ) && '1' === (string) $_POST['without_stock'];
 			$stock = new ASP_Stock( $pi );

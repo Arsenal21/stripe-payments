@@ -113,8 +113,9 @@ class ASP_SWPM_Integrations {
 
         ASP_Debug_Logger::log('Calling swpm_handle_subsc_signup_stand_alone');
 
-        $swpm_id = '';
-        if (SwpmMemberUtils::is_member_logged_in()) {
+        // Saved buyer context takes precedence, including an explicitly recorded guest.
+        $swpm_id = isset($data['buyer_swpm_member_id']) ? (int) $data['buyer_swpm_member_id'] : '';
+        if (!isset($data['buyer_swpm_member_id']) && SwpmMemberUtils::is_member_logged_in()) {
             $swpm_id = SwpmMemberUtils::get_logged_in_members_id();
         }
 
@@ -134,13 +135,11 @@ class ASP_SWPM_Integrations {
 
         $order_post_id = $data['order_post_id'];
 
-        // Check if user is logged in
-        if (!SwpmMemberUtils::is_member_logged_in()) {
-            return;
-        }
-
-        $member_id = SwpmMemberUtils::get_logged_in_members_id();
-        if (!is_numeric($member_id)) {
+        // Admin acceptance must link the order to the saved buyer, never the merchant.
+        $member_id = isset($data['buyer_swpm_member_id'])
+            ? (int) $data['buyer_swpm_member_id']
+            : (SwpmMemberUtils::is_member_logged_in() ? SwpmMemberUtils::get_logged_in_members_id() : 0);
+        if (empty($order_post_id) || !is_numeric($member_id) || $member_id <= 0) {
             return;
         }
 

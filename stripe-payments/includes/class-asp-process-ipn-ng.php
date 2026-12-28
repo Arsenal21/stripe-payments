@@ -625,6 +625,13 @@ class ASP_Process_IPN_NG {
 			$data['customer_last_name'] = isset($customer_metadata['Last Name']) ? sanitize_text_field($customer_metadata['Last Name']) : '';
 		}
 
+		// Save authenticated buyer IDs before a stock hold can defer fulfillment to an administrator.
+		// Zero explicitly records a guest, so acceptance never uses the merchant's session.
+		$data['buyer_swpm_member_id'] = class_exists( 'SwpmMemberUtils' ) && SwpmMemberUtils::is_member_logged_in()
+			? (int) SwpmMemberUtils::get_logged_in_members_id() : 0;
+		$data['buyer_emember_member_id'] = class_exists( 'Emember_Auth' )
+			? (int) Emember_Auth::getInstance()->getUserInfo( 'member_id' ) : 0;
+
 		// Capture the validated choices and customer details before the stock gate.
 		// Merchants need this snapshot for held orders, without running download or completion hooks.
 		$data['billing_address'] = $p_data->get_billing_addr_str();
