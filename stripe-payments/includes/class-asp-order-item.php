@@ -99,7 +99,16 @@ class ASP_Order_Item {
 		return ! $dont_create_order;
 	}
 
-	public function update_legacy( $order_details, $charge_details ) {
+	/**
+	 * Save the order's readable details. Review orders pass 'private' so the
+	 * normal successful-charge rendering never publishes an unfulfilled order.
+	 *
+	 * @param array       $order_details Customer, product and payment details.
+	 * @param object      $charge_details Stripe charge or free-order charge details.
+	 * @param string|null $post_status Optional status override applied after the order filter.
+	 * @return int Order post ID.
+	 */
+	public function update_legacy( $order_details, $charge_details, $post_status = null ) {
 		$post               = array();
 		$post['post_title'] = $order_details['item_quantity'] . ' x ' . $order_details['item_name'] . ' - ' . AcceptStripePayments::formatted_price( $order_details['paid_amount'], $order_details['currency_code'] );
 		if ( $order_details['is_live'] == 0 ) {
@@ -195,6 +204,10 @@ class ASP_Order_Item {
 		$post['post_content'] = $output;
 
 		$post = apply_filters( 'asp_order_before_insert', $post, $order_details, $charge_details );
+
+		if ( null !== $post_status ) {
+			$post['post_status'] = $post_status;
+		}
 
 		$c_post = get_post( $this->id );
 

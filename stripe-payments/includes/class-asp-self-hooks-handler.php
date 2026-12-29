@@ -236,8 +236,9 @@ class ASP_Self_Hooks_Handler {
 
 		ASP_Debug_Logger::log( 'Calling eMember_handle_subsc_signup_stand_alone' );
 
-		$emember_id = '';
-		if ( class_exists( 'Emember_Auth' ) ) {
+		// Use the original buyer even when fulfillment runs in the merchant's session.
+		$emember_id = isset( $data['buyer_emember_member_id'] ) ? (int) $data['buyer_emember_member_id'] : '';
+		if ( ! isset( $data['buyer_emember_member_id'] ) && class_exists( 'Emember_Auth' ) ) {
 			//Check if the user is logged in as a member.
 			$emember_auth = Emember_Auth::getInstance();
 			$emember_id   = $emember_auth->getUserInfo( 'member_id' );
@@ -257,9 +258,14 @@ class ASP_Self_Hooks_Handler {
 		if ( $pdf_stamper_enabled && ! empty( $item_url ) && strpos( strtolower( basename( $item_url ) ), '.pdf' ) !== false ) {
 			$ipn = ASP_Process_IPN_NG::get_instance();
 
-			$billing_addr = $ipn->p_data->get_billing_details();
+			// Admin fulfillment runs without a checkout payment object. Use the saved address.
+			if ( isset( $ipn->p_data ) ) {
+				$billing_addr = $ipn->p_data->get_billing_details();
 
-			$b_addr = $billing_addr->line1 . ', ' . $billing_addr->city . ', ' . ( isset( $billing_addr->state ) ? $billing_addr->state . ', ' : '' ) . $billing_addr->postal_code . ', ' . $billing_addr->country;
+				$b_addr = $billing_addr->line1 . ', ' . $billing_addr->city . ', ' . ( isset( $billing_addr->state ) ? $billing_addr->state . ', ' : '' ) . $billing_addr->postal_code . ', ' . $billing_addr->country;
+			} else {
+				$b_addr = isset( $data['billing_address'] ) ? str_replace( "\n", ', ', trim( $data['billing_address'] ) ) : '';
+			}
 
 			$additional_params = array(
 				'product_name'   => $data['item_name'],
