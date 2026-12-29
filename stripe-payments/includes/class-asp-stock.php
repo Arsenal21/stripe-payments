@@ -33,6 +33,28 @@ class ASP_Stock {
 		register_shutdown_function( array( $this, 'finish_request' ) );
 	}
 
+	/**
+	 * Whether the admin pages show the database warning: a product uses stock control and the database fails the checks.
+	 * The result is saved for a day (saving a product clears it), so the admin pages don't run the checks on every page load.
+	 *
+	 * @return bool
+	 */
+	public static function needs_database_warning() {
+		$saved = get_transient( 'asp_stock_db_warning' );
+		if ( 'yes' === $saved || 'no' === $saved ) {
+			return 'yes' === $saved;
+		}
+		global $wpdb;
+		$uses_stock = (bool) $wpdb->get_var( $wpdb->prepare(
+			"SELECT 1 FROM $wpdb->postmeta pm INNER JOIN $wpdb->posts p ON p.ID = pm.post_id
+			WHERE pm.meta_key = 'asp_product_enable_stock' AND pm.meta_value = '1' AND p.post_type = %s AND p.post_status <> 'trash' LIMIT 1",
+			ASPMain::$products_slug
+		) );
+		$warning = $uses_stock && ! self::database_supported();
+		set_transient( 'asp_stock_db_warning', $warning ? 'yes' : 'no', DAY_IN_SECONDS );
+		return $warning;
+	}
+
 	/** Probe the same database capabilities required for safe stock allocation. */
 	public static function database_supported() {
 		global $wpdb;

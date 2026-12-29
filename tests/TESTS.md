@@ -295,6 +295,7 @@ Later
 ## Stock allocation before fulfillment
 
 - PHPUnit test-stock.php checks durable deductions without order posts, shortages without inventory changes, held payments after restocking, last-unit allocation, and interrupted fulfillment.
+- The admin database warning: no warning on the test database (InnoDB) with a stock-controlled product, and the saved result (1 day, cleared when a product is saved) is used instead of checking again.
 - Paid and free orders use the same transaction-backed allocation in the current checkout. Shortages and interrupted fulfillment create a private Stock review order even when ordinary order creation is disabled.
 - Completion hooks, download handling, coupon redemption and success emails run only after successful allocation. Refunds and interrupted deliveries require merchant reconciliation.
 - Inventory and the decision record require InnoDB options/postmeta tables. Unsupported storage engines or database failures stop fulfillment for review.

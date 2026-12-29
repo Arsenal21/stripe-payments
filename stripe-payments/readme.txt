@@ -162,7 +162,7 @@ None.
 - Added an Accept and fulfill action for stock-review orders, with a second confirmation to fulfill without stock deduction when inventory is insufficient. If stock control has been disabled, acceptance skips stock deduction and the shortage confirmation. The action checks Stripe for refunds before fulfillment. After successful fulfillment, dismissing the confirmation alert refreshes the orders page.
 - Stock is checked atomically before fulfillment. Payments with insufficient stock are held for seller review without delivering downloads. Stock decisions persist across retries. Captured payments may require a manual refund. Stock Review respects the Don’t Create Order setting and still notifies the merchant by email.
 - Stock Review fulfillment uses the buyer's saved Simple Membership and WP eMember account IDs. Older membership orders without a saved buyer identity require manual reconciliation.
-- Added an admin warning when the database does not support the requirements for stock processing.
+- Added an admin warning when a product uses stock control but the database does not support the requirements for stock processing. The database check is saved for a day (saving a product checks again).
 - Stock Review fulfillment requires an updated Secure Downloads add-on when the add-on is active and its protection is enabled. A saved setting from a deactivated add-on no longer blocks fulfillment.
 
 = 2.2.0 =

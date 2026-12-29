@@ -1210,6 +1210,8 @@ jQuery(document).ready(function($) {
 			update_post_meta( $post_id, 'asp_product_custom_quantity', isset( $_POST['asp_product_custom_quantity'] ) ? '1' : false );
 			update_post_meta( $post_id, 'asp_product_enable_stock', isset( $_POST['asp_product_enable_stock'] ) ? '1' : false );
 			update_post_meta( $post_id, 'asp_product_stock_items', sanitize_text_field( absint( $_POST['asp_product_stock_items'] ) ) );
+			//Stock control may have been turned on or off: check the database warning again on the next admin page.
+			delete_transient( 'asp_stock_db_warning' );
 
             $surcharge_type = isset($_POST['asp_surcharge_type']) ? sanitize_text_field($_POST['asp_surcharge_type']) : '';
             update_post_meta( $post_id, 'asp_surcharge_type', $surcharge_type );

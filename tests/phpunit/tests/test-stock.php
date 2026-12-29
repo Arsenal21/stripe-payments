@@ -199,4 +199,23 @@ class Test_Stock extends WP_UnitTestCase {
 		$this->assertSame( 1, (int) get_post_meta( $id, 'asp_product_stock_items', true ) );
 	}
 
+	public function test_database_warning_is_not_shown_on_a_supported_database_and_is_saved() {
+		//The test database (InnoDB) passes the checks, so a product with stock control gives no warning.
+		$this->product( 1 );
+		delete_transient( 'asp_stock_db_warning' );
+		$this->assertTrue( ASP_Stock::database_supported() );
+		$this->assertFalse( ASP_Stock::needs_database_warning() );
+		$this->assertSame( 'no', get_transient( 'asp_stock_db_warning' ) );
+	}
+
+	public function test_saved_database_warning_is_used_until_it_is_cleared() {
+		$this->product( 1 );
+		//The saved result is used without checking the database again (the admin pages don't run the checks each time).
+		set_transient( 'asp_stock_db_warning', 'yes', DAY_IN_SECONDS );
+		$this->assertTrue( ASP_Stock::needs_database_warning() );
+		//Saving a product clears it, and the next check finds the supported database.
+		delete_transient( 'asp_stock_db_warning' );
+		$this->assertFalse( ASP_Stock::needs_database_warning() );
+	}
+
 }
