@@ -34,9 +34,6 @@ class ASP_PP_Ajax {
 		add_action( 'wp_ajax_asp_pp_save_form_data', array( $this, 'save_form_data' ) );
 		add_action( 'wp_ajax_nopriv_asp_pp_save_form_data', array( $this, 'save_form_data' ) );
 
-		add_action( 'wp_ajax_asp_pp_payment_error', array( $this, 'pp_payment_error' ) );
-		add_action( 'wp_ajax_nopriv_asp_pp_payment_error', array( $this, 'pp_payment_error' ) );
-
 		add_action( 'wp_ajax_asp_pp_check_coupon', array( $this, 'handle_check_coupon' ) );
 		add_action( 'wp_ajax_nopriv_asp_pp_check_coupon', array( $this, 'handle_check_coupon' ) );
 	}
@@ -70,6 +67,13 @@ class ASP_PP_Ajax {
 
 		if ( ! check_ajax_referer( 'asp_pp_ajax_nonce', 'nonce', false ) ) {
 			$out['err'] = __( 'Error occurred: Nonce verification failed.', 'stripe-payments' );
+			wp_send_json( $out );
+		}
+
+		//The ID is used in the Stripe API URL and to find the order, so only accept a PaymentIntent ID.
+		$pi_id = isset( $_POST['pi_id'] ) && is_string( $_POST['pi_id'] ) ? sanitize_text_field( wp_unslash( $_POST['pi_id'] ) ) : '';
+		if ( ! ASP_Utils::is_valid_stripe_id( $pi_id, 'pi' ) ) {
+			$out['err'] = __( 'Error occurred: Invalid payment ID.', 'stripe-payments' );
 			wp_send_json( $out );
 		}
 
@@ -158,7 +162,6 @@ class ASP_PP_Ajax {
 
 		do_action( 'asp_ng_product_mode_keys', $product_id );
 
-		$pi_id = isset( $_POST['pi_id'] ) ? sanitize_text_field( stripslashes ( $_POST['pi_id'] ) ) : '';
 		$opts = isset( $_POST['opts'] ) ? sanitize_text_field( stripslashes ( $_POST['opts'] ) ) : '';
 
 		if ( ! empty( $opts ) ) {
@@ -242,7 +245,8 @@ class ASP_PP_Ajax {
 		} catch ( \Throwable $e ) {
 			$out['err'] = __( 'Stripe API error occurred:', 'stripe-payments' ) . ' ' . wp_strip_all_tags( $e->getMessage() );
 			$order      = new ASP_Order_Item();
-			if ( false !== $order->find( 'pi_id', $pi_id ) ) {
+			//Only a payment that isn't completed can fail. Never overwrite the status of a paid, authorized, canceled or stock review order.
+			if ( false !== $order->find( 'pi_id', $pi_id ) && in_array( $order->get_status(), array( 'incomplete', 'error' ), true ) ) {
 				$order->change_status( 'error', $out['err'] );
 			}
 			$body  = __( 'Following error occurred during payment processing:', 'stripe-payments' ) . "\r\n\r\n";
@@ -252,7 +256,10 @@ class ASP_PP_Ajax {
 			$post_data_str = http_build_query( $post_data, '', '; ' );
 			$body .= sanitize_text_field( stripslashes($post_data_str));
 			ASP_Debug_Logger::log( __( 'Following error occurred during payment processing:', 'stripe-payments' ) . ' ' . $out['err'], false );
-			ASP_Utils::send_error_email( $body );
+			//Notify the site admin (if the option is enabled).
+			if ( $this->asp_main->get_setting( 'send_email_on_error' ) ) {
+				ASP_Utils::send_error_email( $body );
+			}
 			wp_send_json( $out );
 		}
 
@@ -276,8 +283,8 @@ class ASP_PP_Ajax {
 		$amount = filter_input( INPUT_POST, 'amount', FILTER_SANITIZE_NUMBER_FLOAT );
         $surcharge_amount = filter_input( INPUT_POST, 'surcharge_amount', FILTER_SANITIZE_NUMBER_FLOAT, FILTER_FLAG_ALLOW_FRACTION  );
 		$curr = isset( $_POST['curr'] ) ? sanitize_text_field( stripslashes ( $_POST['curr'] ) ) : '';
-		$pi_id = isset( $_POST['pi'] ) ? sanitize_text_field( stripslashes ( $_POST['pi'] ) ) : '';
-		$cust_id = isset( $_POST['cust_id'] ) ? sanitize_text_field( stripslashes ( $_POST['cust_id'] ) ) : '';
+		$pi_id = isset( $_POST['pi'] ) && is_string( $_POST['pi'] ) ? sanitize_text_field( wp_unslash( $_POST['pi'] ) ) : '';
+		$cust_id = isset( $_POST['cust_id'] ) && is_string( $_POST['cust_id'] ) ? sanitize_text_field( wp_unslash( $_POST['cust_id'] ) ) : '';
 		$quantity = isset( $_POST['quantity'] ) ? sanitize_text_field( stripslashes ( $_POST['quantity'] ) ) : '';
 		$nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( stripslashes ( $_POST['nonce'] ) ) : '';
 		$coupon_code = isset( $_POST['coupon'] ) ? sanitize_text_field( stripslashes ( $_POST['coupon'] ) ) : '';
@@ -296,6 +303,17 @@ class ASP_PP_Ajax {
 			$out['err'] = __( 'Error occurred: Nonce security verification failed.', 'stripe-payments' );
 			wp_send_json( $out );
         }
+
+		//Both IDs are empty on the first request. They are used in the Stripe API URLs, so only accept the Stripe ID format.
+		if ( '' !== $pi_id && ! ASP_Utils::is_valid_stripe_id( $pi_id, 'pi' ) ) {
+			$out['err'] = __( 'Error occurred: Invalid payment ID.', 'stripe-payments' );
+			wp_send_json( $out );
+		}
+		if ( '' !== $cust_id && ! ASP_Utils::is_valid_stripe_id( $cust_id, 'cus' ) ) {
+			$out['err'] = __( 'Error occurred: Invalid customer ID.', 'stripe-payments' );
+			wp_send_json( $out );
+		}
+
 		$asp_daily_txn_counter_obj = new ASP_Daily_Txn_Counter();
 		$captcha_type = $this->asp_main->get_setting('captcha_type');
         $captcha_type = apply_filters( 'asp_enabled_captcha_type', $captcha_type );

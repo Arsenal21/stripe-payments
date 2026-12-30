@@ -158,6 +158,8 @@ None.
 == Changelog ==
 
 = WIP 2.2.1 =
+- Security: a payment confirmation request with an empty payment ID could change the status of the newest order to "error". The payment and customer IDs sent by the checkout are now validated, and a failed payment can only change the status of an incomplete order. Thanks to Erlend Røsvik (Intelliapp AS) for reporting it.
+- The error email for a failed card payment is now only sent when the "Send Email On Payment Failure" option is enabled. Before, it was always sent.
 - Fixed a checkout issue that allowed buyers to pay less by skipping a required product variation. Checkout now requires a selection in every dropdown and radio group. Checkbox groups remain optional.
 - Added an Accept and fulfill action for stock-review orders, with a second confirmation to fulfill without stock deduction when inventory is insufficient. If stock control has been disabled, acceptance skips stock deduction and the shortage confirmation. The action checks Stripe for refunds before fulfillment. After successful fulfillment, dismissing the confirmation alert refreshes the orders page.
 - Stock is checked atomically before fulfillment. Payments with insufficient stock are held for seller review without delivering downloads. Stock decisions persist across retries. Captured payments may require a manual refund. Stock Review respects the Don’t Create Order setting and still notifies the merchant by email.

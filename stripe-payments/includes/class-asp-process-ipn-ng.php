@@ -43,7 +43,7 @@ class ASP_Process_IPN_NG {
 	public function handle_next_action_results() {
         ASP_Debug_Logger::log( 'handle_next_action_results() - processing.', true);
 
-		$pi_id = isset( $_GET['payment_intent'] ) ? sanitize_text_field( stripslashes ( $_GET['payment_intent'] ) ) : '';
+		$pi_id = isset( $_GET['payment_intent'] ) && is_string( $_GET['payment_intent'] ) ? sanitize_text_field( wp_unslash( $_GET['payment_intent'] ) ) : '';
 
 		$is_live = isset( $_GET['is_live'] ) ? sanitize_text_field( stripslashes ( $_GET['is_live'] ) ) : '';
 		$is_live = 'false' === $is_live ? 0 : 1;
@@ -71,6 +71,13 @@ class ASP_Process_IPN_NG {
 		$this->post_data = $post_data;
 
 		$product_id = $this->get_post_var( 'asp_product_id', FILTER_SANITIZE_NUMBER_INT );
+
+		//The ID is used in the Stripe API URL. With an invalid ID, process_ipn() shows the error on the checkout result page.
+		if ( ! ASP_Utils::is_valid_stripe_id( $pi_id, 'pi' ) ) {
+			$this->err = __( 'Invalid payment ID.', 'stripe-payments' );
+			$this->process_ipn( $post_data );
+			return;
+		}
 
 		do_action( 'asp_ng_product_mode_keys', $product_id );
 
@@ -270,7 +277,13 @@ class ASP_Process_IPN_NG {
 		}
 
 		$pi = $this->get_post_var( 'asp_payment_intent' );
-		$pi = sanitize_text_field( stripslashes( $pi ) );
+		$pi = sanitize_text_field( stripslashes( (string) $pi ) );
+
+		// The payment ID is a PaymentIntent ID (pi_), a free order's ID (free_) or, with the Subscriptions add-on, a subscription ID (sub_).
+		// An empty ID must not reach the query below: WP_Query ignores an empty meta value, so any completed order would match.
+		if ( 1 !== preg_match( '/^[A-Za-z0-9_]+$/D', $pi ) ) {
+			$this->ipn_completed( __( 'Invalid payment ID.', 'stripe-payments' ) );
+		}
 
 		// Honor an existing stock decision even if the merchant has since disabled stock control.
 		$stock_controlled = get_post_meta( $prod_id, 'asp_product_enable_stock', true ) || ASP_Stock::has_decision( $pi );

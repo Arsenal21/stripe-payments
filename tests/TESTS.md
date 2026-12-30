@@ -91,6 +91,15 @@ The main tests run twice: with the Stripe PHP SDK (the default) and with the plu
 - A PaymentIntent with a declined (failed) charge: no order, no email, the error on the checkout result page.
 - A "processing" PaymentIntent with a pending charge (payment methods that confirm later, like ACH) still completes the order.
 
+**Payment and customer IDs** (the security report of December 2026 about `asp_pp_confirm_pi`, fixed after 2.2.0)
+- The confirm request with an empty ID, "undefined", an ID with another API URL (`pi_.../cancel`) or an array is rejected without a Stripe request,
+  and no order is changed (it changed the newest order to "error", also a paid one).
+- The create PaymentIntent request (`pi`, `cust_id`) and the 3D Secure return reject an ID with another API URL without a Stripe request.
+- A payment form with an empty payment ID shows the error (it matched any completed order).
+- A Stripe error doesn't change an authorized order; it changes an incomplete order to "error", and the order is paid after a second try.
+- The error email is only sent when the option is on.
+- The `asp_pp_payment_error` action, which had no handler (PHP fatal error), is removed.
+
 **Session** (once, after the two rounds, with the removed "Don't Use Cookie" setting still saved as on; fixed after 2.1.9)
 - A page with a buy button and the checkout result page without an order don't set the session cookie; the payment popup sets it (a random ID, HttpOnly)
   and the next requests keep it. A cookie in another format is replaced.
@@ -155,7 +164,8 @@ The main tests run twice: with the Stripe PHP SDK (the default) and with the plu
 
 **Orders** (test-orders.php, `ASP_Order_Item`)
 - A new order is a pending "[Test Mode] [Incomplete]" order with the PaymentIntent ID and the product ID; a logged-in buyer's order is linked to the user.
-- An order is found by its PaymentIntent ID.
+- An order is found by its PaymentIntent ID; an empty value doesn't find any order (fixed after 2.2.0).
+- The format check of submitted Stripe IDs (`ASP_Utils::is_valid_stripe_id()`).
 - Status changes are saved as order events, without HTML.
 - A paid order gets the title and the order details (transaction, product, quantity, price, tax, total, buyer); a failed payment stays pending with the failure details.
 - Orders can be turned off in the settings.

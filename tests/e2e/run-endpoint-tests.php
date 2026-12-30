@@ -1030,6 +1030,7 @@ function run_round( $label, $via, $ids, $checkout_url ) {
 	$order = order_for_pi( $pi_id );
 	check( "{$t} A processing payment (a payment method that confirms later) still completes the order", 0 !== $order && '' !== (string) post_meta( $order, 'asp_order_status' ), order_summary( $order ) );
 
+	run_payment_id_tests( $t, $ids, $ebook, $auth );
 	reset_limits();
 
 	//18. The limits (last, because they block the create PaymentIntent request).
@@ -1049,6 +1050,126 @@ function run_round( $label, $via, $ids, $checkout_url ) {
 	);
 	$result = create_pi( $ids['ebook'], $ebook, 1100 );
 	check( "{$t} The create PaymentIntent request is rejected when the daily transaction limit (25) is reached", contains( error_of( $result ), 'has been reached for the day' ), error_of( $result ) );
+}
+
+/** The confirm PaymentIntent request, with the nonce and the security token of the loaded popup. Returns the JSON response. */
+function confirm_pi( $product_id, $popup, $pi_id ) {
+	return ajax_request(
+		array(
+			'action'     => 'asp_pp_confirm_pi',
+			'nonce'      => $popup['ajax'],
+			'token'      => $popup['token'],
+			'product_id' => (string) $product_id,
+			'pi_id'      => $pi_id,
+		)
+	);
+}
+
+/** Changes the status of a PaymentIntent in the fake Stripe API. */
+function set_pi_status( $pi_id, $status ) {
+	$state = stripe_state();
+	$state['payment_intents'][ $pi_id ]['status'] = $status;
+	set_site_option_value( 'asp_e2e_stripe', $state );
+}
+
+/** The number of orders with the status "error". */
+function count_error_orders() {
+	global $prefix;
+	return (int) db_value( "SELECT COUNT(*) FROM {$prefix}postmeta WHERE meta_key = 'asp_order_status' AND meta_value = 'error'" );
+}
+
+/**
+ * The security report of December 2026 (fixed after 2.2.0): a confirm request with an empty pi_id changed the newest order to "error",
+ * also when it was paid. Also the other requests that take a payment or customer ID.
+ */
+function run_payment_id_tests( $t, $ids, $ebook, $auth ) {
+	reset_limits();
+	delete_site_option_value( 'asp_e2e_emails' );
+
+	//A paid order, the newest one.
+	$result = create_pi( $ids['ebook'], $ebook, 1100 );
+	if ( ! check( "{$t} Payment IDs: the create PaymentIntent request succeeds", ! empty( $result['pi_id'] ), error_of( $result ) ) ) {
+		return;
+	}
+	$paid_pi = $result['pi_id'];
+	submit_payment( $ids['ebook'], $ebook['payment_form'], $paid_pi );
+	$paid_order = order_for_pi( $paid_pi );
+	check( "{$t} Payment IDs: the order is paid", 'paid' === post_meta( $paid_order, 'asp_order_status' ), order_summary( $paid_order ) );
+
+	$events       = post_meta( $paid_order, 'asp_order_events' );
+	$error_orders = count_error_orders();
+	$requests     = count( stripe_state()['requests'] );
+	foreach (
+		array(
+			'empty'                => '',
+			'"undefined"'          => 'undefined',
+			'with another API URL' => $paid_pi . '/cancel',
+			'an array'             => array( $paid_pi ),
+		) as $case => $pi_id
+	) {
+		$result = confirm_pi( $ids['ebook'], $ebook, $pi_id );
+		check( "{$t} Confirm request, payment ID {$case}: rejected without a Stripe request", contains( error_of( $result ), 'Invalid payment ID' ) && count( stripe_state()['requests'] ) === $requests, error_of( $result ) );
+		check( "{$t} Confirm request, payment ID {$case}: no order is changed", 'paid' === post_meta( $paid_order, 'asp_order_status' ) && post_meta( $paid_order, 'asp_order_events' ) === $events && count_error_orders() === $error_orders, order_summary( $paid_order ) );
+	}
+
+	//The create PaymentIntent request.
+	$result = create_pi( $ids['ebook'], $ebook, 1100, 'USD', '1', array( 'pi' => $paid_pi . '/cancel' ) );
+	check( "{$t} Create request: a payment ID with another API URL is rejected without a Stripe request", contains( error_of( $result ), 'Invalid payment ID' ) && count( stripe_state()['requests'] ) === $requests, error_of( $result ) );
+	$result = create_pi( $ids['ebook'], $ebook, 1100, 'USD', '1', array( 'cust_id' => 'cus_e2e_1/sources' ) );
+	check( "{$t} Create request: a customer ID with another API URL is rejected without a Stripe request", contains( error_of( $result ), 'Invalid customer ID' ) && count( stripe_state()['requests'] ) === $requests, error_of( $result ) );
+
+	//The payment form with an empty ID: it matched any completed order, and was handled as an already completed payment.
+	new_session();
+	$response    = submit_payment( $ids['ebook'], $ebook['payment_form'], '' );
+	$result_page = follow_redirect( $response );
+	check( "{$t} Payment form: an empty payment ID shows the error on the checkout result page", contains( $result_page['body'], 'Invalid payment ID' ), response_text( $result_page ) );
+
+	//The 3D Secure return.
+	new_session();
+	$requests    = count( stripe_state()['requests'] );
+	$response    = three_d_secure_return( $ids['ebook'], $ebook, $paid_pi . '/cancel' );
+	$result_page = 302 === $response['status'] ? follow_redirect( $response ) : $response;
+	use_session( null );
+	check( "{$t} 3D Secure return: a payment ID with another API URL is rejected without a Stripe request", contains( $result_page['body'], 'Invalid payment ID' ) && count( stripe_state()['requests'] ) === $requests, response_text( $result_page ) );
+
+	//An error from Stripe for an authorized order (it can't be confirmed again) doesn't change its status.
+	$result = create_pi( $ids['auth'], $auth, 1000 );
+	if ( check( "{$t} Payment IDs: the authorize only request succeeds", ! empty( $result['pi_id'] ), error_of( $result ) ) ) {
+		submit_payment( $ids['auth'], $auth['payment_form'], $result['pi_id'] );
+		$order   = order_for_pi( $result['pi_id'] );
+		$confirm = confirm_pi( $ids['auth'], $auth, $result['pi_id'] );
+		check( "{$t} Confirm request: a Stripe error doesn't change an authorized order", contains( error_of( $confirm ), 'Stripe API error occurred' ) && 'authorized' === post_meta( $order, 'asp_order_status' ), error_of( $confirm ) . ' ' . order_summary( $order ) );
+	}
+
+	//A failed payment still changes an incomplete order to "error". The error email depends on the setting.
+	$result = create_pi( $ids['ebook'], $ebook, 1100 );
+	if ( check( "{$t} Payment IDs: the create PaymentIntent request for a failed payment succeeds", ! empty( $result['pi_id'] ), error_of( $result ) ) ) {
+		$pi_id = $result['pi_id'];
+		$order = order_for_pi( $pi_id );
+		set_pi_status( $pi_id, 'requires_payment_method' );
+		delete_site_option_value( 'asp_e2e_emails' );
+		update_site_settings( array( 'send_email_on_error' => 0, 'send_email_on_error_to' => 'errors@example.com' ) );
+		$confirm = confirm_pi( $ids['ebook'], $ebook, $pi_id );
+		check( "{$t} Confirm request: a failed payment changes the incomplete order to error", contains( error_of( $confirm ), 'Stripe API error occurred' ) && 'error' === post_meta( $order, 'asp_order_status' ), error_of( $confirm ) . ' ' . order_summary( $order ) );
+		check( "{$t} Confirm request: no error email when the option is off", 0 === count( emails() ), json_encode( emails() ) );
+
+		update_site_settings( array( 'send_email_on_error' => 1 ) );
+		confirm_pi( $ids['ebook'], $ebook, $pi_id );
+		check( "{$t} Confirm request: the error email is sent when the option is on", null !== find_email( 'errors@example.com' ), json_encode( emails() ) );
+		update_site_settings( array( 'send_email_on_error' => 0 ) );
+
+		//The buyer tries again with another card.
+		set_pi_status( $pi_id, 'requires_confirmation' );
+		$confirm = confirm_pi( $ids['ebook'], $ebook, $pi_id );
+		check( "{$t} Confirm request: a valid payment ID is confirmed", isset( $confirm['pi_id'] ) && $pi_id === $confirm['pi_id'], error_of( $confirm ) );
+		submit_payment( $ids['ebook'], $ebook['payment_form'], $pi_id );
+		check( "{$t} Confirm request: the order is paid after the second try", 'paid' === post_meta( $order, 'asp_order_status' ), order_summary( $order ) );
+	}
+
+	//This AJAX action had no handler method, so it caused a PHP fatal error. WordPress answers an unknown action with 400.
+	$response = http_request( 'POST', '/wp-admin/admin-ajax.php', array( 'action' => 'asp_pp_payment_error' ) );
+	check( "{$t} The unused asp_pp_payment_error action is removed", 400 === $response['status'], response_text( $response ) );
+	delete_site_option_value( 'asp_e2e_emails' );
 }
 
 /**

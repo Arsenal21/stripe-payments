@@ -46,6 +46,29 @@ class Test_Orders extends WP_UnitTestCase {
 		$this->assertFalse( ( new ASP_Order_Item() )->find( 'pi_id', 'pi_test_other' ) );
 	}
 
+	/**
+	 * The security report of December 2026: WP_Query ignores an empty meta value, so the newest order with the meta key was found.
+	 */
+	public function test_an_empty_value_does_not_find_an_order() {
+		$order = new ASP_Order_Item();
+		$order->create( $this->product_id, 'pi_test_123' );
+
+		foreach ( array( '', null, false, array(), array( 'pi_test_123' ) ) as $value ) {
+			$found = new ASP_Order_Item();
+			$this->assertFalse( $found->find( 'pi_id', $value ), wp_json_encode( $value ) );
+			$this->assertFalse( $found->get_id() );
+		}
+	}
+
+	public function test_the_format_of_submitted_stripe_ids_is_checked() {
+		$this->assertTrue( ASP_Utils::is_valid_stripe_id( 'pi_3AbC123', 'pi' ) );
+		$this->assertTrue( ASP_Utils::is_valid_stripe_id( 'cus_AbC123', 'cus' ) );
+
+		foreach ( array( '', 'pi_', 'undefined', 'cus_AbC123', 'pi_123/cancel', 'pi_123?expand[]=customer', '../customers', "pi_123\n", null, array( 'pi_123' ) ) as $id ) {
+			$this->assertFalse( ASP_Utils::is_valid_stripe_id( $id, 'pi' ), wp_json_encode( $id ) );
+		}
+	}
+
 	public function test_status_changes_are_saved_as_order_events_without_markup() {
 		$order = new ASP_Order_Item();
 		$order->create( $this->product_id, 'pi_test_123' );

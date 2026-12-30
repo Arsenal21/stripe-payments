@@ -866,6 +866,17 @@ class ASP_Utils {
 		self::load_custom_lang( $lang );
 	}
 
+	/**
+	 * Checks the format of a Stripe object ID that comes from a request, before it's used in a Stripe API URL or a query.
+	 *
+	 * @param mixed  $id     The submitted ID.
+	 * @param string $prefix The ID prefix without the underscore. Example: 'pi' (PaymentIntent) or 'cus' (customer).
+	 * @return bool
+	 */
+	public static function is_valid_stripe_id( $id, $prefix ) {
+		return is_string( $id ) && 1 === preg_match( '/^' . preg_quote( $prefix, '/' ) . '_[A-Za-z0-9_]+$/D', $id );
+	}
+
 	public static function use_internal_api() {
 		$asp_class = AcceptStripePayments::get_instance();
 		$dont_use_stripe_php_sdk = $asp_class->get_setting( 'dont_use_stripe_php_sdk' );

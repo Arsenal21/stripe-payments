@@ -43,6 +43,11 @@ class ASP_Order_Item {
 	}
 
 	public function find( $meta, $value ) {
+		//WP_Query ignores an empty meta value and would return the newest order that has the meta key.
+		if ( ! is_scalar( $value ) || '' === (string) $value ) {
+			return false;
+		}
+
 		$order = get_posts(
 			array(
 				'post_type'   => 'stripe_order',
