@@ -5,7 +5,7 @@ Tags: stripe, stripe payments, stripe gateway, payment, payments, button, shortc
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.2.0
+Stable tag: 2.2.1
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -157,15 +157,14 @@ None.
 
 == Changelog ==
 
-= WIP 2.2.1 =
-- Security: a payment confirmation request with an empty payment ID could change the status of the newest order to "error". The payment and customer IDs sent by the checkout are now validated, and a failed payment can only change the status of an incomplete order. Thanks to Erlend Røsvik (Intelliapp AS) for reporting it.
+= 2.2.1 =
 - The error email for a failed card payment is now only sent when the "Send Email On Payment Failure" option is enabled. Before, it was always sent.
-- Fixed a checkout issue that allowed buyers to pay less by skipping a required product variation. Checkout now requires a selection in every dropdown and radio group. Checkbox groups remain optional.
 - Added an Accept and fulfill action for stock-review orders, with a second confirmation to fulfill without stock deduction when inventory is insufficient. If stock control has been disabled, acceptance skips stock deduction and the shortage confirmation. The action checks Stripe for refunds before fulfillment. After successful fulfillment, dismissing the confirmation alert refreshes the orders page.
 - Stock is checked atomically before fulfillment. Payments with insufficient stock are held for seller review without delivering downloads. Stock decisions persist across retries. Captured payments may require a manual refund. Stock Review respects the Don’t Create Order setting and still notifies the merchant by email.
+- Fixed a checkout issue that allowed buyers to pay less by skipping a required product variation. Checkout now requires a selection in every dropdown and radio group. Checkbox groups remain optional.
 - Stock Review fulfillment uses the buyer's saved Simple Membership and WP eMember account IDs. Older membership orders without a saved buyer identity require manual reconciliation.
 - Added an admin warning when a product uses stock control but the database does not support the requirements for stock processing. The database check is saved for a day (saving a product checks again).
-- Stock Review fulfillment requires an updated Secure Downloads add-on when the add-on is active and its protection is enabled. A saved setting from a deactivated add-on no longer blocks fulfillment.
+- A payment confirmation request with an empty payment ID could change the status of the newest order to "error". The payment and customer IDs sent by the checkout are now validated, and a failed payment can only change the status of an incomplete order. Thanks to Erlend Røsvik (Intelliapp AS) for reporting it.
 
 = 2.2.0 =
 - The plugin's cookie (asp_transient_id) is now only set when a checkout starts (when the payment popup is loaded), not on every page of the site.
